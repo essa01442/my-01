@@ -7,7 +7,7 @@
 //! SQLite storage implementation
 
 use crate::storage::Storage;
-use crate::types::{AdSuppressionState, CountryResult, DailyCounter, FrequencyState};
+use crate::types::{CountryResult, DailyCounter, FrequencyState};
 use rusqlite::{params, Connection};
 use std::sync::{Arc, Mutex};
 
@@ -96,20 +96,6 @@ impl Storage for SqliteStorage {
 
     fn load_country_result(&self) -> Result<Option<CountryResult>, String> {
         match self.get("country_result")? {
-            Some(json) => Ok(Some(
-                serde_json::from_str(&json).map_err(|e| e.to_string())?,
-            )),
-            None => Ok(None),
-        }
-    }
-
-    fn save_suppression_state(&self, state: &AdSuppressionState) -> Result<(), String> {
-        let json = serde_json::to_string(state).map_err(|e| e.to_string())?;
-        self.set("suppression_state", json)
-    }
-
-    fn load_suppression_state(&self) -> Result<Option<AdSuppressionState>, String> {
-        match self.get("suppression_state")? {
             Some(json) => Ok(Some(
                 serde_json::from_str(&json).map_err(|e| e.to_string())?,
             )),
