@@ -164,7 +164,7 @@ impl FileStorage {
         let content =
             std::fs::read_to_string(&self.path).map_err(|e| StorageError::ReadError(e.to_string()))?;
 
-        // فك ترميز Base64 (ليس تشفيراً - مجرد ترميز للتخزين)
+        // فك التشفير البسيط (Base64)
         let decoded = base64::Engine::decode(
             &base64::engine::general_purpose::STANDARD,
             content.trim(),
@@ -181,7 +181,7 @@ impl FileStorage {
         let json =
             serde_json::to_string(data).map_err(|e| StorageError::SerializationError(e.to_string()))?;
 
-        // ترميز Base64 للتخزين (ليس تشفيراً أمنياً)
+        // تشفير بسيط (Base64)
         let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, json);
 
         std::fs::write(&self.path, encoded).map_err(|e| StorageError::WriteError(e.to_string()))
