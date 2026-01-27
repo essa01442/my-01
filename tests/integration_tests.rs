@@ -3,15 +3,23 @@
 
 use rewarded_ads_engine::{
     create_test_engine, AdInfo, AgeRating, CountrySource, EngineConfig, EngineMode,
-    InMemoryStorage, RewardedAdsEngine, Storage,
+    InMemoryStorage, RewardedAdsEngine, Storage
 };
 use std::sync::Arc;
+
+fn add_mock_provider(engine: &RewardedAdsEngine, id: &str) {
+    let mut provider = rewarded_ads_engine::providers::mock::MockProvider::new(id).initialized_for_test();
+    engine.add_provider(Box::new(provider));
+}
 
 /// اختبار دورة حياة كاملة للمحرك
 #[test]
 fn test_full_engine_lifecycle() {
     let mut engine = create_test_engine();
     engine.init().unwrap();
+
+    add_mock_provider(&engine, "provider1");
+    add_mock_provider(&engine, "provider2");
 
     // إضافة إعلانات
     let ads = vec![
@@ -44,6 +52,9 @@ fn test_daily_limit_enforcement() {
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
 
+    // إضافة مزود
+    add_mock_provider(&engine, "test");
+
     // إضافة إعلانات كافية
     let ads: Vec<_> = (0..5)
         .map(|i| AdInfo::new("test", format!("ad{}", i), 30, 5.0))
@@ -54,6 +65,7 @@ fn test_daily_limit_enforcement() {
     for _ in 0..2 {
         assert!(engine.can_show_ad());
         let _ = engine.select_ad().unwrap();
+        engine.on_ad_started();
         engine.on_ad_completed();
     }
 
@@ -72,10 +84,12 @@ fn test_frequency_capping() {
     engine.init().unwrap();
 
     // إعلان واحد فقط
+    add_mock_provider(&engine, "test");
     engine.add_ads(vec![AdInfo::new("test", "single_ad", 30, 5.0)]);
 
     // العرض الأول
-    let decision1 = engine.select_ad().unwrap();
+    let _decision1 = engine.select_ad().unwrap();
+    engine.on_ad_started();
     engine.on_ad_completed();
 
     // العرض الثاني يجب أن يفشل (نفس الإعلان في فترة الانتظار)
@@ -88,6 +102,10 @@ fn test_frequency_capping() {
 fn test_ecpm_based_selection() {
     let mut engine = create_test_engine();
     engine.init().unwrap();
+
+    add_mock_provider(&engine, "low");
+    add_mock_provider(&engine, "high");
+    add_mock_provider(&engine, "med");
 
     let ads = vec![
         AdInfo::new("low", "low_ecpm", 30, 1.0),
@@ -105,6 +123,10 @@ fn test_ecpm_based_selection() {
 fn test_duration_based_selection_on_equal_ecpm() {
     let mut engine = create_test_engine();
     engine.init().unwrap();
+
+    add_mock_provider(&engine, "long");
+    add_mock_provider(&engine, "short");
+    add_mock_provider(&engine, "med");
 
     let ads = vec![
         AdInfo::new("long", "long_ad", 60, 5.0),
@@ -125,6 +147,8 @@ fn test_age_rating_filter() {
 
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
+
+    add_mock_provider(&engine, "test");
 
     let mut mature_ad = AdInfo::new("test", "mature", 30, 100.0);
     mature_ad.age_rating = AgeRating::Age18Plus;
@@ -147,6 +171,9 @@ fn test_local_vs_global_ads() {
     // تعيين دولة يدوياً
     engine.set_country_manual("SA").unwrap();
 
+    add_mock_provider(&engine, "local");
+    add_mock_provider(&engine, "global");
+
     let mut local_ad = AdInfo::new("local", "local_ad", 30, 5.0);
     local_ad.target_countries = vec!["SA".to_string()];
 
@@ -167,6 +194,9 @@ fn test_global_fallback() {
     engine.init().unwrap();
 
     engine.set_country_manual("SA").unwrap();
+
+    add_mock_provider(&engine, "other");
+    add_mock_provider(&engine, "global");
 
     let mut other_local = AdInfo::new("other", "other_local", 30, 10.0);
     other_local.target_countries = vec!["US".to_string()];
@@ -201,9 +231,11 @@ fn test_custom_storage() {
     let mut engine = RewardedAdsEngine::new(config).with_storage(storage.clone());
     engine.init().unwrap();
 
+    add_mock_provider(&engine, "test");
     engine.add_ads(vec![AdInfo::new("test", "ad1", 30, 5.0)]);
 
     let _ = engine.select_ad();
+    engine.on_ad_started();
     engine.on_ad_completed();
 
     // التحقق من حفظ العداد
@@ -217,9 +249,11 @@ fn test_clear_data() {
     let mut engine = create_test_engine();
     engine.init().unwrap();
 
+    add_mock_provider(&engine, "test");
     engine.add_ads(vec![AdInfo::new("test", "ad1", 30, 5.0)]);
 
     let _ = engine.select_ad();
+    engine.on_ad_started();
     engine.on_ad_completed();
 
     assert_eq!(engine.daily_count(), 1);

@@ -376,6 +376,25 @@ pub enum EngineEvent {
     AdEvent(AdEvent),
 }
 
+/// حالة دورة حياة الإعلان
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AdLifecycleState {
+    /// لا يوجد إعلان حالي
+    #[default]
+    Idle,
+    /// تم اختيار وتحميل الإعلان
+    Loaded,
+    /// بدأ عرض الإعلان
+    Started,
+    /// اكتمل عرض الإعلان
+    Completed,
+    /// تم منح المكافأة
+    RewardGranted,
+    /// فشل الإعلان
+    Failed,
+}
+
 /// أحداث الإعلان الموحدة للمنصات
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

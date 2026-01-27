@@ -104,6 +104,10 @@ mod tests {
         let mut engine = create_test_engine();
         engine.init().unwrap();
 
+        // إضافة مزود
+        let provider = crate::providers::mock::MockProvider::new("test").initialized_for_test();
+        engine.add_provider(Box::new(provider));
+
         // إضافة إعلانات
         let ads = vec![
             AdInfo::new("test", "ad1", 30, 5.0),

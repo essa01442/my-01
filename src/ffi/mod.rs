@@ -49,22 +49,6 @@ impl EngineEventListener for FfiEventListener {
     }
 }
 
-/// تحرير نتيجة المزود
-///
-/// # Safety
-/// يجب أن يكون المؤشر صالحاً
-#[no_mangle]
-pub unsafe extern "C" fn rewarded_ads_free_provider_result(result: *mut FfiProviderResult) {
-    if !result.is_null() {
-        let result = Box::from_raw(result);
-        if !result.provider_id.is_null() {
-            let _ = CString::from_raw(result.provider_id);
-        }
-        if !result.message.is_null() {
-            let _ = CString::from_raw(result.message);
-        }
-    }
-}
 
 /// نتيجة FFI
 #[repr(C)]
@@ -218,19 +202,22 @@ pub extern "C" fn rewarded_ads_can_show() -> bool {
 /// يجب تحرير الذاكرة المخصصة باستخدام rewarded_ads_free_decision
 #[no_mangle]
 pub extern "C" fn rewarded_ads_select() -> *mut FfiAdDecision {
-    let engine = match ENGINE.get() {
+    let engine_arc = match ENGINE.get() {
         Some(e) => e,
         None => return ptr::null_mut(),
     };
 
-    let engine = match engine.lock() {
+    let engine = match engine_arc.lock() {
         Ok(e) => e,
         Err(_) => return ptr::null_mut(),
     };
 
     let decision = match engine.select_ad() {
         Ok(d) => d,
-        Err(_) => return ptr::null_mut(),
+        Err(e) => {
+            log::error!("خطأ في اختيار الإعلان: {}", e);
+            return ptr::null_mut();
+        }
     };
 
     let ffi_decision = Box::new(FfiAdDecision {

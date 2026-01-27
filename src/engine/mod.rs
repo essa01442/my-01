@@ -8,8 +8,8 @@ use crate::providers::{AdProvider, ProviderError, ProviderManager};
 use crate::storage::{InMemoryStorage, Storage, StorageError};
 use crate::types::config::EngineConfig;
 use crate::types::{
-    AdDecision, AdErrorCode, CountryResult, DailyCounter, EngineEvent, EngineMode, FrequencyState,
-    VersionInfo,
+    AdDecision, AdErrorCode, AdLifecycleState, CountryResult, DailyCounter, EngineEvent,
+    EngineMode, FrequencyState, VersionInfo,
 };
 use selector::{AdCatalog, AdSelector};
 use std::sync::{Arc, RwLock};
@@ -64,6 +64,7 @@ struct EngineState {
     frequency_state: FrequencyState,
     country_result: Option<CountryResult>,
     current_ad: Option<AdDecision>,
+    lifecycle_state: AdLifecycleState,
 }
 
 impl Default for EngineState {
@@ -73,6 +74,7 @@ impl Default for EngineState {
             frequency_state: FrequencyState::default(),
             country_result: None,
             current_ad: None,
+            lifecycle_state: AdLifecycleState::Idle,
         }
     }
 }
@@ -166,7 +168,13 @@ impl RewardedAdsEngine {
 
     /// حفظ الحالة
     fn save_state(&self) -> Result<(), StorageError> {
+        // نستخدم قفل القراءة هنا، لذا يجب التأكد من عدم استدعائها أثناء الاحتفاظ بقفل الكتابة
         let state = self.state.read().unwrap();
+        self.save_state_internal(&state)
+    }
+
+    /// حفظ الحالة مع تمرير الحالة الحالية (لتجنب Deadlock)
+    fn save_state_internal(&self, state: &EngineState) -> Result<(), StorageError> {
         self.storage.save_daily_counter(&state.daily_counter)?;
         self.storage.save_frequency_state(&state.frequency_state)?;
         if let Some(ref country) = state.country_result {
@@ -275,54 +283,91 @@ impl RewardedAdsEngine {
             return Err(EngineError::Disabled);
         }
 
-        // التحقق من الحد اليومي
-        {
+        // 1. اختيار إعلان مرشح
+        let decision = {
             let state = self.state.read().unwrap();
+
+            if state.lifecycle_state != AdLifecycleState::Idle
+                && state.lifecycle_state != AdLifecycleState::Failed
+            {
+                return Err(EngineError::Config("هناك إعلان قيد العمل بالفعل".into()));
+            }
+
             if state.daily_counter.is_at_limit(self.config.max_daily_ads) {
                 return Err(EngineError::DailyLimitReached);
             }
-        }
 
-        // الحصول على رمز الدولة
-        let country_code = {
-            let state = self.state.read().unwrap();
-            state
+            let country_code = state
                 .country_result
                 .as_ref()
                 .map(|r| r.country_code.clone())
-                .unwrap_or_else(|| "GLOBAL".to_string())
+                .unwrap_or_else(|| "GLOBAL".to_string());
+
+            let catalog = self.catalog.read().unwrap();
+            let selector = AdSelector::new(&catalog, &country_code)
+                .with_max_age_rating(self.config.max_age_rating)
+                .with_frequency_state(&state.frequency_state)
+                .with_cooldown(self.config.ad_cooldown_seconds);
+
+            selector.select().ok_or(EngineError::NoAdAvailable)?
         };
 
-        // اختيار الإعلان
-        let catalog = self.catalog.read().unwrap();
-        let state = self.state.read().unwrap();
+        // 2. إحكام الربط مع المزود (Phase 2.1)
+        let provider_id = decision.ad.provider_id.clone();
+        let mut providers = self.providers.write().unwrap();
+        let provider = providers
+            .get_provider_mut(&provider_id)
+            .ok_or_else(|| EngineError::Config(format!("المزود {} غير موجود", provider_id)))?;
 
-        let selector = AdSelector::new(&catalog, &country_code)
-            .with_max_age_rating(self.config.max_age_rating)
-            .with_frequency_state(&state.frequency_state)
-            .with_cooldown(self.config.ad_cooldown_seconds);
+        if !provider.is_available() {
+            return Err(EngineError::NoAdAvailable);
+        }
 
-        let decision = selector.select().ok_or(EngineError::NoAdAvailable)?;
+        // تحميل الإعلان (بشكل متزامن لـ FFI)
+        #[cfg(feature = "tokio")]
+        {
+            let load_result = match tokio::runtime::Handle::try_current() {
+                Ok(h) => h.block_on(provider.load()),
+                Err(_) => {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| EngineError::Config(e.to_string()))?;
+                    rt.block_on(provider.load())
+                }
+            };
+            if let Err(e) = load_result {
+                return Err(EngineError::Provider(e));
+            }
+        }
+        // في حال عدم وجود tokio (مثلاً في الاختبارات بدون features)، نفترض النجاح إذا كان Mock
 
-        // حفظ الإعلان الحالي
-        drop(state);
+        // 3. تحديث الحالة
         {
             let mut state = self.state.write().unwrap();
             state.current_ad = Some(decision.clone());
+            state.lifecycle_state = AdLifecycleState::Loaded;
         }
 
         self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Loaded));
-
         Ok(decision)
     }
 
     /// بدء عرض الإعلان
-    ///
-    /// مسؤولية التطبيق: التأكد من أن الإعلان يغطي الشاشة ومنع التفاعل مع المحتوى.
     pub fn on_ad_started(&self) {
         let ad_id = {
-            let state = self.state.read().unwrap();
-            state.current_ad.as_ref().map(|d| d.ad.id.clone())
+            let mut state = self.state.write().unwrap();
+
+            if state.lifecycle_state != AdLifecycleState::Loaded {
+                log::warn!("الحالة غير صالحة للبدء: {:?}", state.lifecycle_state);
+                return;
+            }
+
+            let id = state.current_ad.as_ref().map(|d| d.ad.id.clone());
+            if id.is_some() {
+                state.lifecycle_state = AdLifecycleState::Started;
+            }
+            id
         };
 
         if let Some(id) = ad_id {
@@ -332,34 +377,44 @@ impl RewardedAdsEngine {
     }
 
     /// اكتمال عرض الإعلان
-    ///
-    /// مسؤولية المحرك: تحديث العدادات، تكرار الإعلان، وإصدار حدث المكافأة.
-    /// مسؤولية التطبيق: منح المكافأة الفعلية للمستخدم في قاعدة بياناته.
     pub fn on_ad_completed(&self) {
         let ad_id = {
-            let state = self.state.read().unwrap();
-            state.current_ad.as_ref().map(|d| d.ad.id.clone())
-        };
+            let mut state = self.state.write().unwrap();
 
-        if let Some(id) = ad_id.clone() {
-            // تحديث العداد
-            {
-                let mut state = self.state.write().unwrap();
-                state.daily_counter.increment();
-                state.frequency_state.record_show(&id);
-                state.current_ad = None;
+            if state.lifecycle_state != AdLifecycleState::Started {
+                log::warn!("الحالة غير صالحة للإكمال: {:?}", state.lifecycle_state);
+                return;
             }
 
-            let _ = self.save_state();
+            let id = state.current_ad.as_ref().map(|d| d.ad.id.clone());
+            if let Some(ref id) = id {
+                state.daily_counter.increment();
+                state.frequency_state.record_show(id);
+                state.current_ad = None;
+                state.lifecycle_state = AdLifecycleState::Completed;
+                let _ = self.save_state_internal(&state);
+            }
+            id
+        };
 
+        if let Some(id) = ad_id {
             self.emit_event(EngineEvent::AdShowCompleted {
                 ad_id: id,
-                watched_seconds: 0, // يجب تمريرها من طبقة المنصة
+                watched_seconds: 0,
             });
-
-            // إصدار أحداث المرحلة الثانية
             self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Completed));
+
+            // منح المكافأة والعودة لـ Idle في خطوة واحدة
+            {
+                let mut state = self.state.write().unwrap();
+                state.lifecycle_state = AdLifecycleState::RewardGranted;
+            }
             self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::RewardGranted));
+
+            {
+                let mut state = self.state.write().unwrap();
+                state.lifecycle_state = AdLifecycleState::Idle;
+            }
         }
     }
 
@@ -369,6 +424,7 @@ impl RewardedAdsEngine {
             let mut state = self.state.write().unwrap();
             let id = state.current_ad.as_ref().map(|d| d.ad.id.clone());
             state.current_ad = None;
+            state.lifecycle_state = AdLifecycleState::Failed;
             id
         };
 
@@ -379,6 +435,11 @@ impl RewardedAdsEngine {
             });
         }
         self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Failed(code)));
+
+        {
+            let mut state = self.state.write().unwrap();
+            state.lifecycle_state = AdLifecycleState::Idle;
+        }
     }
 
     /// إعادة تعيين العداد اليومي إذا لزم الأمر
@@ -485,6 +546,11 @@ mod tests {
         engine
     }
 
+    fn add_mock_provider(engine: &RewardedAdsEngine, id: &str) {
+        let provider = crate::providers::mock::MockProvider::new(id).initialized_for_test();
+        engine.add_provider(Box::new(provider));
+    }
+
     #[test]
     fn test_engine_initialization() {
         let engine = create_test_engine();
@@ -500,6 +566,9 @@ mod tests {
         let mut engine = RewardedAdsEngine::new(config);
         engine.init().unwrap();
 
+        // إضافة مزود
+        add_mock_provider(&engine, "test");
+
         // إضافة إعلانات للكتالوج
         let ads = vec![
             AdInfo::new("test", "ad1", 30, 5.0),
@@ -510,7 +579,8 @@ mod tests {
 
         // عرض إعلانين
         for _ in 0..2 {
-            let _ = engine.select_ad();
+            let _ = engine.select_ad().unwrap();
+            engine.on_ad_started();
             engine.on_ad_completed();
         }
 

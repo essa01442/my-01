@@ -25,7 +25,9 @@ fn test_phase2_event_flow() {
 
     engine.init().unwrap();
 
-    // إضافة إعلان
+    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    engine.add_provider(Box::new(provider));
+
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
     // 1. اختيار إعلان -> Loaded
@@ -61,10 +63,14 @@ fn test_frequency_capping_logic() {
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
 
+    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    engine.add_provider(Box::new(provider));
+
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
     // أول مشاهدة
     let _ = engine.select_ad().unwrap();
+    engine.on_ad_started();
     engine.on_ad_completed();
 
     // محاولة مشاهدة نفس الإعلان فوراً
@@ -74,9 +80,14 @@ fn test_frequency_capping_logic() {
 
 #[test]
 fn test_fallback_logic() {
-    let mut config = EngineConfig::test_config();
+    let config = EngineConfig::test_config();
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
+
+    let p1 = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    let p2 = rewarded_ads_engine::providers::mock::MockProvider::new("p2").initialized_for_test();
+    engine.add_provider(Box::new(p1));
+    engine.add_provider(Box::new(p2));
 
     // إعلان عالي الـ eCPM ولكنه يستهدف US فقط
     let mut ad1 = AdInfo::new("p1", "ad_us", 30, 100.0);
@@ -90,4 +101,34 @@ fn test_fallback_logic() {
     // إذا كنا في دولة غير US (مثلاً GLOBAL افتراضياً)
     let decision = engine.select_ad().unwrap();
     assert_eq!(decision.ad.provider_ad_id, "ad_global", "يجب اختيار الإعلان العالمي كاحتياطي");
+}
+
+#[test]
+fn test_lifecycle_state_machine() {
+    let config = EngineConfig::test_config();
+    let mut engine = RewardedAdsEngine::new(config);
+    engine.init().unwrap();
+
+    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    engine.add_provider(Box::new(provider));
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+
+    // 1. لا يمكن البدء قبل الاختيار
+    engine.on_ad_started();
+
+    // 2. الاختيار بنجاح -> Loaded
+    let _ = engine.select_ad().unwrap();
+
+    // 3. لا يمكن الاختيار مرة أخرى وهو Loaded
+    let result = engine.select_ad();
+    assert!(result.is_err());
+
+    // 4. البدء -> Started
+    engine.on_ad_started();
+
+    // 5. الإكمال -> Completed -> RewardGranted -> Idle
+    engine.on_ad_completed();
+
+    // 6. الآن يمكن الاختيار مرة أخرى (Idle)
+    let _ = engine.select_ad().unwrap();
 }
