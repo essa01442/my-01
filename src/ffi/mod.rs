@@ -8,7 +8,7 @@
 
 use crate::engine::RewardedAdsEngine;
 use crate::types::config::EngineConfig;
-use crate::types::AdErrorCode;
+use crate::types::{AdErrorCode, EngineMode};
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock};
