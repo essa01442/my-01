@@ -1,9 +1,7 @@
 //! أداة سطر الأوامر للاختبار
 //! CLI tool for testing
 
-use rewarded_ads_engine::{
-    create_test_engine, AdInfo, VERSION,
-};
+use rewarded_ads_engine::{create_test_engine, AdInfo, VERSION};
 
 fn main() {
     println!("===========================================");
@@ -52,7 +50,11 @@ fn main() {
 
     for i in 1..=4 {
         println!("--- المحاولة {} ---", i);
-        println!("  العدد الحالي: {}/{}", engine.daily_count(), engine.max_daily_ads());
+        println!(
+            "  العدد الحالي: {}/{}",
+            engine.daily_count(),
+            engine.max_daily_ads()
+        );
         println!("  المتبقي: {}", engine.remaining_ads_today());
 
         if !engine.can_show_ad() {
@@ -67,7 +69,14 @@ fn main() {
                 println!("      - المزود: {}", decision.ad.provider_id);
                 println!("      - eCPM: ${:.2}", decision.ad.ecpm);
                 println!("      - المدة: {} ثانية", decision.ad.duration_seconds);
-                println!("      - احتياطي: {}", if decision.is_fallback { "نعم" } else { "لا" });
+                println!(
+                    "      - احتياطي: {}",
+                    if decision.is_fallback {
+                        "نعم"
+                    } else {
+                        "لا"
+                    }
+                );
                 println!("      - السبب: {:?}", decision.reason);
 
                 // محاكاة العرض

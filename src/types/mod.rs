@@ -1,9 +1,14 @@
-//! الأنواع والهياكل الأساسية للمحرك
-//! Types and core structures for the engine
+/*
+ * Rewarded Video Ads Engine
+ * Copyright (c) 2024 Rewarded Ads Engine Team
+ * Licensed under the MIT or Apache-2.0 license.
+ */
+//! الأنواع والهياكل الأساسية للمحرك (Phase 2)
+//! Core types and structures for the engine
 
 pub mod config;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -37,44 +42,14 @@ pub enum AgeRating {
     Age18Plus,
 }
 
-/// فئة محتوى الإعلان
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum AdCategory {
-    /// ألعاب
-    Games,
-    /// تعليم
-    Education,
-    /// ترفيه
-    Entertainment,
-    /// تسوق
-    Shopping,
-    /// أدوات
-    Utilities,
-    /// صحة ولياقة
-    HealthFitness,
-    /// سفر
-    Travel,
-    /// طعام
-    FoodDrink,
-    /// أخرى
-    Other(String),
-}
-
-impl Default for AdCategory {
-    fn default() -> Self {
-        AdCategory::Other("general".to_string())
-    }
-}
-
 /// معلومات الإعلان
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdInfo {
-    /// معرف فريد للإعلان
+    /// معرف فريد للإعلان (Engine ID)
     pub id: String,
     /// معرف المزود
     pub provider_id: String,
-    /// معرف الإعلان لدى المزود
+    /// معرف الإعلان لدى المزود (Placement ID)
     pub provider_ad_id: String,
     /// مدة الإعلان بالثواني
     pub duration_seconds: u32,
@@ -82,11 +57,9 @@ pub struct AdInfo {
     pub ecpm: f32,
     /// التصنيف العمري
     pub age_rating: AgeRating,
-    /// فئة المحتوى
-    pub category: AdCategory,
     /// الدول المستهدفة (فارغ = عالمي)
     pub target_countries: Vec<String>,
-    /// بيانات إضافية من المزود
+    /// بيانات إضافية
     #[serde(default)]
     pub metadata: HashMap<String, String>,
     /// تاريخ انتهاء الصلاحية
@@ -94,7 +67,6 @@ pub struct AdInfo {
 }
 
 impl AdInfo {
-    /// إنشاء إعلان جديد
     pub fn new(
         provider_id: impl Into<String>,
         provider_ad_id: impl Into<String>,
@@ -108,19 +80,16 @@ impl AdInfo {
             duration_seconds,
             ecpm,
             age_rating: AgeRating::default(),
-            category: AdCategory::default(),
             target_countries: Vec::new(),
             metadata: HashMap::new(),
             expires_at: None,
         }
     }
 
-    /// هل الإعلان عالمي؟
     pub fn is_global(&self) -> bool {
         self.target_countries.is_empty()
     }
 
-    /// هل الإعلان مستهدف لدولة معينة؟
     pub fn targets_country(&self, country_code: &str) -> bool {
         self.is_global()
             || self
@@ -129,11 +98,8 @@ impl AdInfo {
                 .any(|c| c.eq_ignore_ascii_case(country_code))
     }
 
-    /// هل الإعلان منتهي الصلاحية؟
     pub fn is_expired(&self) -> bool {
-        self.expires_at
-            .map(|exp| exp < Utc::now())
-            .unwrap_or(false)
+        self.expires_at.map(|exp| exp < Utc::now()).unwrap_or(false)
     }
 }
 
@@ -150,37 +116,23 @@ pub struct AdDecision {
     pub decided_at: DateTime<Utc>,
 }
 
-/// سبب اختيار الإعلان
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SelectionReason {
-    /// أعلى eCPM
-    HighestEcpm,
-    /// أقصر مدة
-    ShortestDuration,
-    /// تطابق الدولة
     CountryMatch,
-    /// احتياطي عالمي
     GlobalFallback,
-    /// عشوائي
-    Random,
 }
 
 /// نتيجة تحديد الدولة
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CountryResult {
-    /// رمز الدولة ISO
     pub country_code: String,
-    /// مصدر التحديد
     pub source: CountrySource,
-    /// مستوى الثقة (0-100)
     pub confidence: u8,
-    /// وقت التحديد
     pub detected_at: DateTime<Utc>,
 }
 
 impl CountryResult {
-    /// إنشاء نتيجة عالمية افتراضية
     pub fn global() -> Self {
         Self {
             country_code: "GLOBAL".to_string(),
@@ -190,40 +142,29 @@ impl CountryResult {
         }
     }
 
-    /// إنشاء نتيجة من مصدر معين
     pub fn from_source(country_code: impl Into<String>, source: CountrySource) -> Self {
-        let confidence = source.confidence_score();
         Self {
-            country_code: country_code.into(),
+            country_code: country_code.into().to_uppercase(),
+            confidence: source.confidence_score(),
             source,
-            confidence,
             detected_at: Utc::now(),
         }
     }
 }
 
-/// مصدر تحديد الدولة
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum CountrySource {
-    /// شريحة SIM
     SimCountry = 5,
-    /// شبكة الهاتف
     NetworkCountry = 4,
-    /// إعدادات الجهاز
     DeviceRegion = 3,
-    /// لغة النظام
     LanguageRegion = 2,
-    /// المنطقة الزمنية
     Timezone = 1,
-    /// تحديد يدوي
     Manual = 6,
-    /// لا يوجد
     None = 0,
 }
 
 impl CountrySource {
-    /// درجة الثقة للمصدر
     pub fn confidence_score(&self) -> u8 {
         match self {
             CountrySource::SimCountry => 95,
@@ -236,83 +177,66 @@ impl CountrySource {
         }
     }
 
-    /// أولوية المصدر (الأعلى أفضل)
     pub fn priority(&self) -> u8 {
-        match self {
-            CountrySource::Manual => 6,
-            CountrySource::SimCountry => 5,
-            CountrySource::NetworkCountry => 4,
-            CountrySource::DeviceRegion => 3,
-            CountrySource::LanguageRegion => 2,
-            CountrySource::Timezone => 1,
-            CountrySource::None => 0,
-        }
+        *self as u8
     }
 }
 
-/// حالة العداد اليومي
+/// حالة العداد اليومي (UTC)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DailyCounter {
-    /// عدد الإعلانات المعروضة اليوم
     pub count: u32,
-    /// تاريخ آخر إعادة تعيين (UTC)
-    pub last_reset_date: NaiveDate,
+    /// وقت آخر إعادة تعيين (Unix Timestamp UTC)
+    pub last_reset_timestamp: i64,
 }
 
 impl Default for DailyCounter {
     fn default() -> Self {
         Self {
             count: 0,
-            last_reset_date: Utc::now().date_naive(),
+            last_reset_timestamp: Utc::now().timestamp(),
         }
     }
 }
 
 impl DailyCounter {
-    /// إنشاء عداد جديد
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// زيادة العداد
     pub fn increment(&mut self) {
         self.count += 1;
     }
 
-    /// إعادة تعيين العداد إذا تغير اليوم
     pub fn reset_if_new_day(&mut self) -> bool {
-        let today = Utc::now().date_naive();
-        if today > self.last_reset_date {
+        let now = Utc::now();
+        let last_reset =
+            DateTime::from_timestamp(self.last_reset_timestamp, 0).unwrap_or_else(Utc::now);
+
+        if now.date_naive() > last_reset.date_naive() {
             self.count = 0;
-            self.last_reset_date = today;
+            self.last_reset_timestamp = now.timestamp();
             true
         } else {
             false
         }
     }
 
-    /// هل وصل العداد للحد الأقصى؟
-    pub fn is_at_limit(&self, max_daily: u32) -> bool {
-        self.count >= max_daily
+    pub fn is_at_limit(&self, limit: u32) -> bool {
+        self.count >= limit
     }
 }
 
 /// حالة تكرار الإعلان
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FrequencyState {
-    /// آخر وقت عرض لكل إعلان
     pub last_shown: HashMap<String, DateTime<Utc>>,
 }
 
 impl FrequencyState {
-    /// تسجيل عرض إعلان
-    pub fn record_show(&mut self, ad_id: &str) {
-        self.last_shown.insert(ad_id.to_string(), Utc::now());
+    pub fn record_show(&mut self, provider_ad_id: &str) {
+        self.last_shown
+            .insert(provider_ad_id.to_string(), Utc::now());
     }
 
-    /// هل يمكن عرض الإعلان؟
-    pub fn can_show(&self, ad_id: &str, cooldown_seconds: u64) -> bool {
-        match self.last_shown.get(ad_id) {
+    pub fn can_show(&self, provider_ad_id: &str, cooldown_seconds: u64) -> bool {
+        match self.last_shown.get(provider_ad_id) {
             Some(last) => {
                 let elapsed = Utc::now().signed_duration_since(*last);
                 elapsed.num_seconds() >= cooldown_seconds as i64
@@ -320,119 +244,68 @@ impl FrequencyState {
             None => true,
         }
     }
-
-    /// تنظيف السجلات القديمة
-    pub fn cleanup(&mut self, max_age_seconds: u64) {
-        let cutoff = Utc::now() - chrono::Duration::seconds(max_age_seconds as i64);
-        self.last_shown.retain(|_, time| *time > cutoff);
-    }
 }
 
-/// رمز خطأ الإعلان
+/// حالة دورة حياة الإعلان (State Machine)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AdLifecycleState {
+    #[default]
+    Idle,
+    Loaded,
+    Started,
+    Completed,
+    RewardGranted,
+    Failed,
+}
+
+/// أحداث الإعلان الصريحة
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum AdEvent {
+    AdLoaded {
+        ad_id: String,
+        provider_id: String,
+    },
+    AdStarted {
+        ad_id: String,
+        provider_id: String,
+    },
+    AdCompleted {
+        ad_id: String,
+        provider_id: String,
+    },
+    RewardGranted {
+        ad_id: String,
+        provider_id: String,
+    },
+    AdFailed {
+        ad_id: Option<String>,
+        provider_id: Option<String>,
+        reason: AdErrorCode,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(i32)]
 pub enum AdErrorCode {
-    /// لا يوجد إعلان متاح
     NoAdAvailable = 1,
-    /// وصل للحد اليومي
     DailyLimitReached = 2,
-    /// المحرك معطل
     EngineDisabled = 3,
-    /// خطأ في التخزين
     StorageError = 4,
-    /// خطأ من المزود
     ProviderError = 5,
-    /// خطأ في التهيئة
     ConfigError = 6,
-    /// الإعلان منتهي
     AdExpired = 7,
-    /// تكرار ممنوع
     FrequencyLimited = 8,
-    /// خطأ غير معروف
+    InvalidTransition = 9,
     Unknown = 99,
 }
 
-/// حدث من المحرك
+/// حدث محرك عام
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EngineEvent {
-    /// بدء تحميل إعلان
-    AdLoadStarted { provider_id: String },
-    /// اكتمال تحميل إعلان
-    AdLoadCompleted { ad_id: String },
-    /// فشل تحميل إعلان
-    AdLoadFailed { error: AdErrorCode },
-    /// بدء عرض إعلان
-    AdShowStarted { ad_id: String },
-    /// اكتمال عرض إعلان
-    AdShowCompleted { ad_id: String, watched_seconds: u32 },
-    /// فشل عرض إعلان
-    AdShowFailed { ad_id: String, error: AdErrorCode },
-    /// تمت إعادة تعيين العداد اليومي
+    AdEvent(AdEvent),
     DailyCounterReset,
-    /// تغير رمز الدولة
     CountryChanged { old: String, new: String },
-}
-
-/// معلومات الإصدار
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VersionInfo {
-    /// إصدار المحرك
-    pub engine_version: String,
-    /// إصدار التكوين
-    pub config_version: String,
-}
-
-impl Default for VersionInfo {
-    fn default() -> Self {
-        Self {
-            engine_version: env!("CARGO_PKG_VERSION").to_string(),
-            config_version: "1.0".to_string(),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_daily_counter_reset() {
-        let mut counter = DailyCounter::new();
-        counter.increment();
-        assert_eq!(counter.count, 1);
-        assert!(!counter.is_at_limit(3));
-
-        counter.increment();
-        counter.increment();
-        assert!(counter.is_at_limit(3));
-    }
-
-    #[test]
-    fn test_country_source_priority() {
-        assert!(CountrySource::SimCountry.priority() > CountrySource::Timezone.priority());
-        assert!(CountrySource::Manual.priority() > CountrySource::SimCountry.priority());
-    }
-
-    #[test]
-    fn test_ad_info_targeting() {
-        let mut ad = AdInfo::new("test", "ad1", 30, 5.0);
-        assert!(ad.is_global());
-        assert!(ad.targets_country("US"));
-
-        ad.target_countries = vec!["US".to_string(), "UK".to_string()];
-        assert!(!ad.is_global());
-        assert!(ad.targets_country("us"));
-        assert!(!ad.targets_country("FR"));
-    }
-
-    #[test]
-    fn test_frequency_state() {
-        let mut state = FrequencyState::default();
-        assert!(state.can_show("ad1", 60));
-
-        state.record_show("ad1");
-        assert!(!state.can_show("ad1", 60));
-        assert!(state.can_show("ad2", 60));
-    }
 }

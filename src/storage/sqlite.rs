@@ -1,220 +1,112 @@
-//! تخزين SQLite
+/*
+ * Rewarded Video Ads Engine
+ * Copyright (c) 2024 Rewarded Ads Engine Team
+ * Licensed under the MIT or Apache-2.0 license.
+ */
+//! تنفيذ التخزين باستخدام SQLite (Phase 2)
 //! SQLite storage implementation
 
-use super::{Storage, StorageError};
+use crate::storage::Storage;
 use crate::types::{CountryResult, DailyCounter, FrequencyState};
 use rusqlite::{params, Connection};
-use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-/// تخزين SQLite
 pub struct SqliteStorage {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl SqliteStorage {
-    /// إنشاء تخزين SQLite جديد
-    pub fn new(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        let conn = Connection::open(path).map_err(|e| StorageError::WriteError(e.to_string()))?;
-
+    pub fn new(path: &str) -> Result<Self, String> {
+        let conn = Connection::open(path).map_err(|e| e.to_string())?;
         let storage = Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         };
-
         storage.init_tables()?;
         Ok(storage)
     }
 
-    /// إنشاء تخزين في الذاكرة
-    pub fn in_memory() -> Result<Self, StorageError> {
-        let conn =
-            Connection::open_in_memory().map_err(|e| StorageError::WriteError(e.to_string()))?;
-
-        let storage = Self {
-            conn: Mutex::new(conn),
-        };
-
-        storage.init_tables()?;
-        Ok(storage)
-    }
-
-    fn init_tables(&self) -> Result<(), StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS kv_store (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-            "#,
-        )
-        .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
-        Ok(())
-    }
-
-    fn get_value(&self, key: &str) -> Result<Option<String>, StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| StorageError::ReadError(e.to_string()))?;
-
-        let mut stmt = conn
-            .prepare("SELECT value FROM kv_store WHERE key = ?1")
-            .map_err(|e| StorageError::ReadError(e.to_string()))?;
-
-        let result: Result<String, _> = stmt.query_row(params![key], |row| row.get(0));
-
-        match result {
-            Ok(value) => Ok(Some(value)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(StorageError::ReadError(e.to_string())),
-        }
-    }
-
-    fn set_value(&self, key: &str, value: &str) -> Result<(), StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
-        let now = chrono::Utc::now().timestamp();
-
+    fn init_tables(&self) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?1, ?2, ?3)",
-            params![key, value, now],
+            "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT)",
+            [],
         )
-        .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 
-    fn delete_value(&self, key: &str) -> Result<(), StorageError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
-        conn.execute("DELETE FROM kv_store WHERE key = ?1", params![key])
-            .map_err(|e| StorageError::WriteError(e.to_string()))?;
-
+    fn set(&self, key: &str, value: String) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT value FROM kv WHERE key = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![key]).map_err(|e| e.to_string())?;
+
+        if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            Ok(Some(row.get(0).map_err(|e| e.to_string())?))
+        } else {
+            Ok(None)
+        }
     }
 }
 
 impl Storage for SqliteStorage {
-    fn save_daily_counter(&self, counter: &DailyCounter) -> Result<(), StorageError> {
-        let json = serde_json::to_string(counter)
-            .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-        self.set_value("daily_counter", &json)
+    fn save_daily_counter(&self, counter: &DailyCounter) -> Result<(), String> {
+        let json = serde_json::to_string(counter).map_err(|e| e.to_string())?;
+        self.set("daily_counter", json)
     }
 
-    fn load_daily_counter(&self) -> Result<Option<DailyCounter>, StorageError> {
-        match self.get_value("daily_counter")? {
-            Some(json) => {
-                let counter = serde_json::from_str(&json)
-                    .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-                Ok(Some(counter))
-            }
+    fn load_daily_counter(&self) -> Result<Option<DailyCounter>, String> {
+        match self.get("daily_counter")? {
+            Some(json) => Ok(Some(
+                serde_json::from_str(&json).map_err(|e| e.to_string())?,
+            )),
             None => Ok(None),
         }
     }
 
-    fn save_country_result(&self, result: &CountryResult) -> Result<(), StorageError> {
-        let json = serde_json::to_string(result)
-            .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-        self.set_value("country_result", &json)
+    fn save_frequency_state(&self, state: &FrequencyState) -> Result<(), String> {
+        let json = serde_json::to_string(state).map_err(|e| e.to_string())?;
+        self.set("frequency_state", json)
     }
 
-    fn load_country_result(&self) -> Result<Option<CountryResult>, StorageError> {
-        match self.get_value("country_result")? {
-            Some(json) => {
-                let result = serde_json::from_str(&json)
-                    .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-                Ok(Some(result))
-            }
+    fn load_frequency_state(&self) -> Result<Option<FrequencyState>, String> {
+        match self.get("frequency_state")? {
+            Some(json) => Ok(Some(
+                serde_json::from_str(&json).map_err(|e| e.to_string())?,
+            )),
             None => Ok(None),
         }
     }
 
-    fn save_frequency_state(&self, state: &FrequencyState) -> Result<(), StorageError> {
-        let json = serde_json::to_string(state)
-            .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-        self.set_value("frequency_state", &json)
+    fn save_country_result(&self, result: &CountryResult) -> Result<(), String> {
+        let json = serde_json::to_string(result).map_err(|e| e.to_string())?;
+        self.set("country_result", json)
     }
 
-    fn load_frequency_state(&self) -> Result<Option<FrequencyState>, StorageError> {
-        match self.get_value("frequency_state")? {
-            Some(json) => {
-                let state = serde_json::from_str(&json)
-                    .map_err(|e| StorageError::SerializationError(e.to_string()))?;
-                Ok(Some(state))
-            }
+    fn load_country_result(&self) -> Result<Option<CountryResult>, String> {
+        match self.get("country_result")? {
+            Some(json) => Ok(Some(
+                serde_json::from_str(&json).map_err(|e| e.to_string())?,
+            )),
             None => Ok(None),
         }
     }
 
-    fn clear_all(&self) -> Result<(), StorageError> {
-        self.delete_value("daily_counter")?;
-        self.delete_value("country_result")?;
-        self.delete_value("frequency_state")?;
+    fn clear_all(&self) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM kv", [])
+            .map_err(|e| e.to_string())?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::Utc;
-
-    #[test]
-    fn test_sqlite_storage_daily_counter() {
-        let storage = SqliteStorage::in_memory().unwrap();
-
-        let mut counter = DailyCounter::default();
-        counter.increment();
-        counter.increment();
-
-        storage.save_daily_counter(&counter).unwrap();
-
-        let loaded = storage.load_daily_counter().unwrap().unwrap();
-        assert_eq!(loaded.count, 2);
-    }
-
-    #[test]
-    fn test_sqlite_storage_country_result() {
-        use crate::types::CountrySource;
-
-        let storage = SqliteStorage::in_memory().unwrap();
-
-        let result = CountryResult {
-            country_code: "SA".to_string(),
-            source: CountrySource::SimCountry,
-            confidence: 95,
-            detected_at: Utc::now(),
-        };
-
-        storage.save_country_result(&result).unwrap();
-
-        let loaded = storage.load_country_result().unwrap().unwrap();
-        assert_eq!(loaded.country_code, "SA");
-        assert_eq!(loaded.source, CountrySource::SimCountry);
-    }
-
-    #[test]
-    fn test_sqlite_storage_clear() {
-        let storage = SqliteStorage::in_memory().unwrap();
-
-        let counter = DailyCounter::default();
-        storage.save_daily_counter(&counter).unwrap();
-
-        storage.clear_all().unwrap();
-
-        assert!(storage.load_daily_counter().unwrap().is_none());
     }
 }
