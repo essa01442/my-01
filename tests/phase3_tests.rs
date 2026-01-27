@@ -158,3 +158,20 @@ fn test_ad_type_filtering_policy() {
     );
     assert_eq!(optional.ad.provider_id, "p2");
 }
+
+#[test]
+fn test_double_completion_prevention() {
+    let engine = setup_engine();
+
+    engine.select_ad(AdMode::Optional).unwrap();
+    engine.on_ad_started().unwrap();
+
+    // أول اكتمال
+    engine.on_ad_completed().unwrap();
+    assert_eq!(engine.daily_count(), 1);
+
+    // محاولة إكمال ثانية (ستفشل بسبب حالة Idle)
+    let result = engine.on_ad_completed();
+    assert!(result.is_err());
+    assert_eq!(engine.daily_count(), 1);
+}
