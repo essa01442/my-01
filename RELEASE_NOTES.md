@@ -16,8 +16,10 @@ The first production-ready release candidate of the engine.
 - **Strict Ad Lifecycle**: Enforced state machine for reliable event sequencing.
 - **Commercial Documentation**: Full integration and troubleshooting guides in Arabic.
 - **Expanded FFI**: Advanced C-compatible API for Flutter, Android, and iOS.
+- **Smart Country Detection**: Multi-source detection (SIM, Network, Region) with confidence ranking.
 
 ### Improvements:
+- **UTC-Based Daily Reset**: Reliable daily limits using UTC Unix timestamps.
 - Improved memory safety in FFI boundary.
 - Enhanced selection logic with strict provider binding.
 - Thread-safe global engine management.

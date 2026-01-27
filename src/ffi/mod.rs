@@ -267,7 +267,7 @@ pub unsafe extern "C" fn rewarded_ads_free_decision(decision: *mut FfiAdDecision
 pub extern "C" fn rewarded_ads_on_started() {
     if let Some(engine) = ENGINE.get() {
         if let Ok(e) = engine.lock() {
-            e.on_ad_started();
+            let _ = e.on_ad_started();
         }
     }
 }
@@ -277,7 +277,7 @@ pub extern "C" fn rewarded_ads_on_started() {
 pub extern "C" fn rewarded_ads_on_completed() {
     if let Some(engine) = ENGINE.get() {
         if let Ok(e) = engine.lock() {
-            e.on_ad_completed();
+            let _ = e.on_ad_completed();
         }
     }
 }

@@ -38,8 +38,8 @@ fn test_full_engine_lifecycle() {
     let decision = engine.select_ad().unwrap();
     assert_eq!(decision.ad.provider_ad_id, "ad2"); // الأعلى eCPM
 
-    engine.on_ad_started();
-    engine.on_ad_completed();
+    let _ = engine.on_ad_started();
+    let _ = engine.on_ad_completed();
 
     assert_eq!(engine.daily_count(), 1);
 }
@@ -66,8 +66,8 @@ fn test_daily_limit_enforcement() {
     for _ in 0..2 {
         assert!(engine.can_show_ad());
         let _ = engine.select_ad().unwrap();
-        engine.on_ad_started();
-        engine.on_ad_completed();
+        let _ = engine.on_ad_started();
+        let _ = engine.on_ad_completed();
     }
 
     // التحقق من الوصول للحد
@@ -90,8 +90,8 @@ fn test_frequency_capping() {
 
     // العرض الأول
     let _decision1 = engine.select_ad().unwrap();
-    engine.on_ad_started();
-    engine.on_ad_completed();
+    let _ = engine.on_ad_started();
+    let _ = engine.on_ad_completed();
 
     // العرض الثاني يجب أن يفشل (نفس الإعلان في فترة الانتظار)
     let result = engine.select_ad();
@@ -236,8 +236,8 @@ fn test_custom_storage() {
     engine.add_ads(vec![AdInfo::new("test", "ad1", 30, 5.0)]);
 
     let _ = engine.select_ad();
-    engine.on_ad_started();
-    engine.on_ad_completed();
+    let _ = engine.on_ad_started();
+    let _ = engine.on_ad_completed();
 
     // التحقق من حفظ العداد
     let counter = storage.load_daily_counter().unwrap().unwrap();
@@ -254,8 +254,8 @@ fn test_clear_data() {
     engine.add_ads(vec![AdInfo::new("test", "ad1", 30, 5.0)]);
 
     let _ = engine.select_ad();
-    engine.on_ad_started();
-    engine.on_ad_completed();
+    let _ = engine.on_ad_started();
+    let _ = engine.on_ad_completed();
 
     assert_eq!(engine.daily_count(), 1);
 

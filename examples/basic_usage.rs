@@ -71,11 +71,11 @@ fn main() {
                 println!("     - احتياطي: {}", decision.is_fallback);
 
                 // محاكاة بدء العرض
-                engine.on_ad_started();
+                let _ = engine.on_ad_started();
                 println!("   > جاري العرض...");
 
                 // محاكاة اكتمال العرض
-                engine.on_ad_completed();
+                let _ = engine.on_ad_completed();
                 println!("   ✓ اكتمل العرض\n");
             }
             Err(e) => {

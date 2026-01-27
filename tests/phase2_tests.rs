@@ -44,7 +44,7 @@ fn test_phase2_event_flow() {
     }
 
     // 2. بدء الإعلان -> Started
-    engine.on_ad_started();
+    let _ = engine.on_ad_started();
     {
         let evs = events.lock().unwrap();
         assert_eq!(evs.len(), 2);
@@ -52,7 +52,7 @@ fn test_phase2_event_flow() {
     }
 
     // 3. اكتمال الإعلان -> Completed & RewardGranted
-    engine.on_ad_completed();
+    let _ = engine.on_ad_completed();
     {
         let evs = events.lock().unwrap();
         assert_eq!(evs.len(), 4);
@@ -76,8 +76,8 @@ fn test_frequency_capping_logic() {
 
     // أول مشاهدة
     let _ = engine.select_ad().unwrap();
-    engine.on_ad_started();
-    engine.on_ad_completed();
+    let _ = engine.on_ad_started();
+    let _ = engine.on_ad_completed();
 
     // محاولة مشاهدة نفس الإعلان فوراً
     let result = engine.select_ad();
@@ -124,7 +124,7 @@ fn test_lifecycle_state_machine() {
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
     // 1. لا يمكن البدء قبل الاختيار
-    engine.on_ad_started();
+    assert!(engine.on_ad_started().is_err());
 
     // 2. الاختيار بنجاح -> Loaded
     let _ = engine.select_ad().unwrap();
@@ -134,10 +134,10 @@ fn test_lifecycle_state_machine() {
     assert!(result.is_err());
 
     // 4. البدء -> Started
-    engine.on_ad_started();
+    let _ = engine.on_ad_started();
 
     // 5. الإكمال -> Completed -> RewardGranted -> Idle
-    engine.on_ad_completed();
+    let _ = engine.on_ad_completed();
 
     // 6. الآن يمكن الاختيار مرة أخرى (Idle)
     let _ = engine.select_ad().unwrap();

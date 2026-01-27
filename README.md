@@ -16,6 +16,8 @@
 - ✅ متوافق مع GDPR و COPPA
 - ✅ مناسب لتطبيقات الأطفال
 - ✅ FFI للتكامل مع Flutter و Kotlin و Swift
+- ✅ نظام أحداث موحد (Unified Ad Lifecycle Events)
+- ✅ إدارة صارمة لحالة الإعلان (Ad Lifecycle State Machine)
 
 ## البنية
 
@@ -70,10 +72,10 @@ if engine.can_show_ad() {
             println!("تم اختيار: {}", decision.ad.id);
 
             // عرض الإعلان من طبقة المنصة
-            engine.on_ad_started();
+            engine.on_ad_started().unwrap();
 
             // بعد اكتمال المشاهدة
-            engine.on_ad_completed();
+            engine.on_ad_completed().unwrap();
         }
         Err(e) => println!("خطأ: {}", e),
     }
@@ -201,7 +203,7 @@ let storage = Arc::new(InMemoryStorage::new());
 البيانات المخزنة:
 - `country_code` - رمز الدولة ومصدره
 - `daily_count` - عداد الإعلانات اليومي
-- `last_reset_utc_date` - تاريخ آخر إعادة تعيين
+- `last_reset_timestamp` - وقت آخر إعادة تعيين (Unix UTC)
 - `ad_frequency_state` - حالة تكرار الإعلانات
 
 **لا يتم تخزين أي بيانات شخصية.**

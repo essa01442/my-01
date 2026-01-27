@@ -129,8 +129,8 @@ mod tests {
         assert_eq!(decision.ad.provider_ad_id, "ad2"); // الأعلى eCPM
 
         // محاكاة العرض
-        engine.on_ad_started();
-        engine.on_ad_completed();
+        let _ = engine.on_ad_started();
+        let _ = engine.on_ad_completed();
 
         assert_eq!(engine.daily_count(), 1);
     }

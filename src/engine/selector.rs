@@ -95,9 +95,8 @@ impl<'a> AdSelector<'a> {
         self
     }
 
-    /// اختيار أفضل إعلان
-    pub fn select(&self) -> Option<AdDecision> {
-        // تصفية الإعلانات المناسبة
+    /// الحصول على جميع المرشحين مرتبين حسب الأولوية
+    pub fn get_candidates(&self) -> Vec<(AdInfo, bool)> {
         let candidates: Vec<(&AdInfo, bool)> = self
             .catalog
             .all()
@@ -109,41 +108,57 @@ impl<'a> AdSelector<'a> {
             })
             .collect();
 
-        if candidates.is_empty() {
-            return None;
-        }
-
         // فصل المحلي عن العالمي
-        let (local, global): (Vec<_>, Vec<_>) =
+        let (mut local, mut global): (Vec<_>, Vec<_>) =
             candidates.into_iter().partition(|(_, is_local)| *is_local);
 
-        // محاولة الإعلانات المحلية أولاً
-        if !local.is_empty() {
-            let selected = Self::select_best(&local);
-            if let Some((ad, _)) = selected {
-                return Some(AdDecision {
-                    ad: ad.clone(),
-                    reason: SelectionReason::CountryMatch,
-                    is_fallback: false,
-                    decided_at: Utc::now(),
-                });
-            }
-        }
+        // ترتيب المجموعتين
+        Self::sort_candidates(&mut local);
+        Self::sort_candidates(&mut global);
 
-        // Fallback للعالمي
-        if !global.is_empty() {
-            let selected = Self::select_best(&global);
-            if let Some((ad, _)) = selected {
-                return Some(AdDecision {
-                    ad: ad.clone(),
-                    reason: SelectionReason::GlobalFallback,
-                    is_fallback: true,
-                    decided_at: Utc::now(),
-                });
-            }
-        }
+        // الدمج (المحلي أولاً)
+        let mut result = Vec::new();
+        result.extend(
+            local
+                .into_iter()
+                .map(|(ad, is_local)| (ad.clone(), is_local)),
+        );
+        result.extend(
+            global
+                .into_iter()
+                .map(|(ad, is_local)| (ad.clone(), is_local)),
+        );
+        result
+    }
 
-        None
+    /// ترتيب المرشحين حسب eCPM ثم المدة
+    fn sort_candidates(candidates: &mut [(&AdInfo, bool)]) {
+        candidates.sort_by(|a, b| {
+            let ecpm_cmp =
+                b.0.ecpm
+                    .partial_cmp(&a.0.ecpm)
+                    .unwrap_or(std::cmp::Ordering::Equal);
+            if ecpm_cmp != std::cmp::Ordering::Equal {
+                return ecpm_cmp;
+            }
+            a.0.duration_seconds.cmp(&b.0.duration_seconds)
+        });
+    }
+
+    /// اختيار أفضل إعلان (للتوافق مع المرحلة 1)
+    pub fn select(&self) -> Option<AdDecision> {
+        self.get_candidates()
+            .first()
+            .map(|(ad, is_local)| AdDecision {
+                ad: ad.clone(),
+                reason: if *is_local {
+                    SelectionReason::CountryMatch
+                } else {
+                    SelectionReason::GlobalFallback
+                },
+                is_fallback: !is_local,
+                decided_at: Utc::now(),
+            })
     }
 
     /// هل الإعلان مؤهل للعرض؟
@@ -171,28 +186,6 @@ impl<'a> AdSelector<'a> {
         }
 
         true
-    }
-
-    /// اختيار أفضل إعلان من القائمة
-    /// الأولوية: eCPM الأعلى، ثم المدة الأقصر
-    fn select_best<'b>(candidates: &[(&'b AdInfo, bool)]) -> Option<(&'b AdInfo, bool)> {
-        candidates
-            .iter()
-            .max_by(|a, b| {
-                // مقارنة eCPM أولاً (الأعلى أفضل)
-                let ecpm_cmp =
-                    a.0.ecpm
-                        .partial_cmp(&b.0.ecpm)
-                        .unwrap_or(std::cmp::Ordering::Equal);
-
-                if ecpm_cmp != std::cmp::Ordering::Equal {
-                    return ecpm_cmp;
-                }
-
-                // مقارنة المدة (الأقصر أفضل)
-                b.0.duration_seconds.cmp(&a.0.duration_seconds)
-            })
-            .map(|item| (item.0, item.1))
     }
 }
 

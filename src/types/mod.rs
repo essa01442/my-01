@@ -9,7 +9,7 @@
 
 pub mod config;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -259,15 +259,15 @@ impl CountrySource {
 pub struct DailyCounter {
     /// عدد الإعلانات المعروضة اليوم
     pub count: u32,
-    /// تاريخ آخر إعادة تعيين (UTC)
-    pub last_reset_date: NaiveDate,
+    /// وقت آخر إعادة تعيين (Unix Timestamp UTC)
+    pub last_reset_timestamp: i64,
 }
 
 impl Default for DailyCounter {
     fn default() -> Self {
         Self {
             count: 0,
-            last_reset_date: Utc::now().date_naive(),
+            last_reset_timestamp: Utc::now().timestamp(),
         }
     }
 }
@@ -283,12 +283,15 @@ impl DailyCounter {
         self.count += 1;
     }
 
-    /// إعادة تعيين العداد إذا تغير اليوم
+    /// إعادة تعيين العداد إذا تغير اليوم (UTC)
     pub fn reset_if_new_day(&mut self) -> bool {
-        let today = Utc::now().date_naive();
-        if today > self.last_reset_date {
+        let now = Utc::now();
+        let last_reset =
+            DateTime::from_timestamp(self.last_reset_timestamp, 0).unwrap_or_else(Utc::now);
+
+        if now.date_naive() > last_reset.date_naive() {
             self.count = 0;
-            self.last_reset_date = today;
+            self.last_reset_timestamp = now.timestamp();
             true
         } else {
             false

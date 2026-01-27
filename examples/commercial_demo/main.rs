@@ -98,13 +98,13 @@ fn main() {
                 );
 
                 // محاكاة العرض
-                engine.on_ad_started();
+                let _ = engine.on_ad_started();
 
                 println!("⏳ جاري تشغيل الفيديو (3 ثواني محاكاة)...");
                 thread::sleep(Duration::from_secs(3));
 
                 // العرض انتهى
-                engine.on_ad_completed();
+                let _ = engine.on_ad_completed();
             }
             Err(e) => println!("⚠️ لم يتم العثور على إعلان: {:?}", e),
         }
