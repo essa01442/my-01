@@ -37,6 +37,9 @@ pub enum EngineError {
 
     #[error("لا يوجد إعلان متاح")]
     NoAdAvailable,
+
+    #[error("لا يوجد مزود متاح")]
+    NoProviderAvailable,
 }
 
 impl From<EngineError> for AdErrorCode {
@@ -49,6 +52,7 @@ impl From<EngineError> for AdErrorCode {
             EngineError::Config(_) => AdErrorCode::ConfigError,
             EngineError::DailyLimitReached => AdErrorCode::DailyLimitReached,
             EngineError::NoAdAvailable => AdErrorCode::NoAdAvailable,
+            EngineError::NoProviderAvailable => AdErrorCode::ProviderError,
         }
     }
 }
@@ -56,6 +60,34 @@ impl From<EngineError> for AdErrorCode {
 /// واجهة الأحداث
 pub trait EngineEventListener: Send + Sync {
     fn on_event(&self, event: EngineEvent);
+}
+
+/// غلاف لمصدر بيانات الدولة
+/// يُمكّن من تحويل Arc<dyn CountryDataSource> إلى Box للاستخدام مع CountryDetector
+struct CountryDataSourceWrapper {
+    source: Arc<dyn CountryDataSource>,
+}
+
+impl CountryDataSource for CountryDataSourceWrapper {
+    fn get_sim_country(&self) -> Option<String> {
+        self.source.get_sim_country()
+    }
+
+    fn get_network_country(&self) -> Option<String> {
+        self.source.get_network_country()
+    }
+
+    fn get_device_region(&self) -> Option<String> {
+        self.source.get_device_region()
+    }
+
+    fn get_language_region(&self) -> Option<String> {
+        self.source.get_language_region()
+    }
+
+    fn get_timezone(&self) -> Option<String> {
+        self.source.get_timezone()
+    }
 }
 
 /// حالة المحرك الداخلية
@@ -171,35 +203,38 @@ impl RewardedAdsEngine {
     }
 
     /// تحديد دولة المستخدم
+    /// يستخدم CountryDetector مع مصدر البيانات المُمرّر من طبقة المنصة
+    /// يُخزّن النتيجة محلياً ولا يُعيد الحساب إذا كانت محفوظة مسبقاً
     pub fn detect_country(&self) -> CountryResult {
-        // التحقق من النتيجة المخزنة
+        // التحقق من النتيجة المخزنة - لا إعادة حساب إذا موجودة
         {
             let state = self.state.read().unwrap();
             if let Some(ref result) = state.country_result {
+                log::debug!("استخدام الدولة المخزنة: {} ({})", result.country_code, result.source.priority());
                 return result.clone();
             }
         }
 
-        // تحديد جديد
-        let detector = CountryDetector::new(&self.config.country_detection);
-        let detector = match &self.country_source {
+        // تحديد جديد باستخدام CountryDetector
+        let result = match &self.country_source {
             Some(source) => {
-                // إنشاء نسخة من المصدر للاستخدام
-                detector
+                // إنشاء wrapper لتحويل Arc<dyn CountryDataSource> إلى Box
+                let wrapper = CountryDataSourceWrapper { source: Arc::clone(source) };
+                let detector = CountryDetector::new(&self.config.country_detection)
+                    .with_data_source(Box::new(wrapper));
+                detector.detect()
             }
-            None => detector,
+            None => {
+                // لا يوجد مصدر بيانات - إرجاع GLOBAL
+                log::warn!("لم يتم تعيين مصدر بيانات الدولة، استخدام GLOBAL");
+                CountryResult::global()
+            }
         };
 
-        let result = if let Some(ref source) = self.country_source {
-            // تنفيذ التحديد باستخدام المصدر
-            let mock_detector = CountryDetector::new(&self.config.country_detection);
-            // في التنفيذ الفعلي، سيستخدم المصدر
-            CountryResult::global()
-        } else {
-            CountryResult::global()
-        };
+        log::info!("تم تحديد الدولة: {} من {:?} (ثقة: {}%)",
+            result.country_code, result.source, result.confidence);
 
-        // حفظ النتيجة
+        // حفظ النتيجة في الحالة والتخزين
         {
             let mut state = self.state.write().unwrap();
             state.country_result = Some(result.clone());
@@ -247,6 +282,7 @@ impl RewardedAdsEngine {
     }
 
     /// هل يمكن عرض إعلان؟
+    /// يتحقق من: التهيئة، الحد اليومي، وتوفر مزود واحد على الأقل
     pub fn can_show_ad(&self) -> bool {
         if !self.initialized || self.config.mode == EngineMode::Disabled {
             return false;
@@ -259,15 +295,23 @@ impl RewardedAdsEngine {
             return false;
         }
 
-        // في وضع الاختبار، السماح دائماً
+        // في وضع الاختبار، تجاوز التحقق من المزودين
         if self.config.mode == EngineMode::Test {
             return true;
+        }
+
+        // التحقق من توفر مزود واحد على الأقل
+        let providers = self.providers.read().unwrap();
+        if providers.available_providers().is_empty() {
+            log::debug!("لا يوجد مزود متاح");
+            return false;
         }
 
         true
     }
 
     /// اختيار إعلان
+    /// يتحقق من توفر مزود متاح ويُرجع قراراً يحتوي provider_id
     pub fn select_ad(&self) -> Result<AdDecision, EngineError> {
         if !self.initialized {
             return Err(EngineError::NotInitialized);
@@ -284,6 +328,23 @@ impl RewardedAdsEngine {
                 return Err(EngineError::DailyLimitReached);
             }
         }
+
+        // التحقق من توفر مزود (إلا في وضع الاختبار)
+        let selected_provider_id = if self.config.mode == EngineMode::Test {
+            // في وضع الاختبار، استخدام مزود افتراضي
+            "test".to_string()
+        } else {
+            let providers = self.providers.read().unwrap();
+            let available = providers.available_providers();
+            if available.is_empty() {
+                return Err(EngineError::NoProviderAvailable);
+            }
+            // اختيار أفضل مزود (الأعلى eCPM)
+            providers
+                .best_provider()
+                .map(|p| p.id().to_string())
+                .ok_or(EngineError::NoProviderAvailable)?
+        };
 
         // الحصول على رمز الدولة
         let country_code = {
@@ -304,7 +365,13 @@ impl RewardedAdsEngine {
             .with_frequency_state(&state.frequency_state)
             .with_cooldown(self.config.ad_cooldown_seconds);
 
-        let decision = selector.select().ok_or(EngineError::NoAdAvailable)?;
+        let mut decision = selector.select().ok_or(EngineError::NoAdAvailable)?;
+
+        // تعيين معرف المزود المختار للإعلان
+        decision.ad.provider_id = selected_provider_id;
+
+        log::debug!("تم اختيار إعلان: {} من مزود: {}",
+            decision.ad.id, decision.ad.provider_id);
 
         // حفظ الإعلان الحالي
         drop(state);
