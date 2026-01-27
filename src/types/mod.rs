@@ -116,6 +116,28 @@ pub struct AdDecision {
     pub decided_at: DateTime<Utc>,
 }
 
+/// نتيجة المزود (تُستخدم في FFI والدمج)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderResult {
+    pub provider_id: String,
+    pub ad_id: String,
+    pub provider_ad_id: String,
+    pub ecpm: f32,
+    pub metadata: HashMap<String, String>,
+}
+
+impl From<AdInfo> for ProviderResult {
+    fn from(ad: AdInfo) -> Self {
+        Self {
+            provider_id: ad.provider_id,
+            ad_id: ad.id,
+            provider_ad_id: ad.provider_ad_id,
+            ecpm: ad.ecpm,
+            metadata: ad.metadata,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SelectionReason {
