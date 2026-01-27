@@ -161,6 +161,7 @@ impl RewardedAdsEngine {
     }
 
     /// اختيار إعلان (حتمي - Phase 2)
+    /// لا يتم إرجاع أي قرار إلا بعد التأكد من توفر المزوّد ونجاح عملية التحميل فعلياً.
     pub fn select_ad(&self) -> Result<AdDecision, EngineError> {
         if !self.initialized {
             return Err(EngineError::NotInitialized);
@@ -170,13 +171,14 @@ impl RewardedAdsEngine {
         }
 
         let state = self.state.read().unwrap();
+        // ضمان أن المحرك في حالة انتظار أو فشل سابق قبل بدء اختيار جديد
         if state.lifecycle_state != AdLifecycleState::Idle
             && state.lifecycle_state != AdLifecycleState::Failed
         {
             return Err(EngineError::InvalidState(state.lifecycle_state));
         }
 
-        // Phase 2 Daily Limit Check
+        // التحقق من الحد اليومي (Phase 2)
         if state.daily_counter.is_at_limit(self.config.max_daily_ads) {
             return Err(EngineError::DailyLimitReached);
         }
@@ -196,16 +198,16 @@ impl RewardedAdsEngine {
 
         let candidates = selector.get_candidates();
 
+        // تجربة المرشحين حتى نجد إعلاناً يمكن تحميله بنجاح
         for (ad, is_local) in candidates {
             let mut providers = self.providers.write().unwrap();
             if let Some(provider) = providers.get_provider_mut(&ad.provider_id) {
+                // شرط قاطع 1: المزوّد يجب أن يكون متاحاً
                 if !provider.is_available() {
                     continue;
                 }
 
-                // محاولة التحميل الحتمي
-                // في Rust العادي، نحتاج لاستخدام block_on أو جعل الوظيفة async.
-                // للمحرك، سنفترض وجود runtime إذا كان features مفعلة.
+                // شرط قاطع 2: نجاح عملية التحميل (Deterministic Binding)
                 let load_result = self.block_on_load(provider);
 
                 if let Ok(loaded_ad) = load_result {
@@ -265,6 +267,7 @@ impl RewardedAdsEngine {
     pub fn on_ad_started(&self) -> Result<(), EngineError> {
         let (ad_id, provider_id) = {
             let mut state = self.state.write().unwrap();
+            // قيد صارم: يجب أن يكون الإعلان محملاً وجاهزاً
             if state.lifecycle_state != AdLifecycleState::Loaded {
                 return Err(EngineError::InvalidState(state.lifecycle_state));
             }
@@ -287,6 +290,7 @@ impl RewardedAdsEngine {
     }
 
     pub fn on_ad_completed(&self) -> Result<(), EngineError> {
+        // قيد صارم: لا يمكن إكمال إعلان لم يبدأ
         let (ad_id, provider_id, _provider_ad_id) = {
             let mut state = self.state.write().unwrap();
             if state.lifecycle_state != AdLifecycleState::Started {
@@ -304,7 +308,7 @@ impl RewardedAdsEngine {
                 ad.ad.provider_ad_id.clone(),
             );
 
-            // 1. الانتقال لحالة الاكتمال
+            // 1. الانتقال لحالة الاكتمال (Completed)
             state.lifecycle_state = AdLifecycleState::Completed;
             state.daily_counter.increment();
             state.frequency_state.record_show(&ids.2);
@@ -312,17 +316,21 @@ impl RewardedAdsEngine {
             ids
         };
 
-        // إعلان حدث الاكتمال
+        // إعلان حدث الاكتمال للتطبيق
         self.emit_event(EngineEvent::AdEvent(AdEvent::AdCompleted {
             ad_id: ad_id.clone(),
             provider_id: provider_id.clone(),
         }));
 
-        // 2. منح المكافأة (يتم آلياً بعد التأكد من الاكتمال)
+        // 2. الانتقال لحالة منح المكافأة (RewardGranted)
+        // يتم هذا الانتقال فقط بعد نجاح الانتقال لـ Completed
         {
             let mut state = self.state.write().unwrap();
-            state.lifecycle_state = AdLifecycleState::RewardGranted;
-            drop(state);
+            if state.lifecycle_state == AdLifecycleState::Completed {
+                state.lifecycle_state = AdLifecycleState::RewardGranted;
+            } else {
+                return Err(EngineError::InvalidState(state.lifecycle_state));
+            }
         }
 
         self.emit_event(EngineEvent::AdEvent(AdEvent::RewardGranted {
@@ -330,7 +338,7 @@ impl RewardedAdsEngine {
             provider_id: provider_id.clone(),
         }));
 
-        // 3. العودة لحالة الانتظار
+        // 3. العودة لحالة الانتظار (Idle) وتصفير الإعلان الحالي
         {
             let mut state = self.state.write().unwrap();
             state.lifecycle_state = AdLifecycleState::Idle;

@@ -24,12 +24,9 @@ fn main() {
     println!("[✓] تم تهيئة المحرك بنجاح\n");
 
     // عرض المعلومات
-    let version_info = engine.version_info();
     println!("معلومات الإصدار:");
-    println!("  - إصدار المحرك: {}", version_info.engine_version);
-    println!("  - إصدار التكوين: {}", version_info.config_version);
+    println!("  - إصدار المحرك: {}", VERSION);
     println!("  - الحد اليومي: {}", engine.max_daily_ads());
-    println!("  - وضع التشغيل: {:?}\n", engine.mode());
 
     // تحديد الدولة
     println!("[*] تحديد دولة المستخدم...");
