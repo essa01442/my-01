@@ -1,0 +1,28 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# بيانات الاختبار
+*.db
+*.sqlite
+test_data/
+
+# سجلات
+*.log
+
+# بيانات حساسة
+.env
+*.pem
+*.key
