@@ -52,7 +52,12 @@ impl MockProvider {
     }
 
     fn create_mock_ad(&self) -> AdInfo {
-        let mut ad = AdInfo::new(&self.id, format!("mock_ad_{}", uuid::Uuid::new_v4()), 30, self.ecpm);
+        let mut ad = AdInfo::new(
+            &self.id,
+            format!("mock_ad_{}", uuid::Uuid::new_v4()),
+            30,
+            self.ecpm,
+        );
         ad.age_rating = AgeRating::Everyone;
         ad.category = AdCategory::Games;
         ad
@@ -126,7 +131,10 @@ mod tests {
         assert!(!provider.is_available());
 
         // تهيئة
-        provider.initialize(&ProviderConfig::default()).await.unwrap();
+        provider
+            .initialize(&ProviderConfig::default())
+            .await
+            .unwrap();
         assert!(provider.is_available());
 
         // تحميل
@@ -141,7 +149,10 @@ mod tests {
     #[tokio::test]
     async fn test_mock_provider_failures() {
         let mut provider = MockProvider::new("test");
-        provider.initialize(&ProviderConfig::default()).await.unwrap();
+        provider
+            .initialize(&ProviderConfig::default())
+            .await
+            .unwrap();
 
         // فشل التحميل
         provider.should_fail_load = true;

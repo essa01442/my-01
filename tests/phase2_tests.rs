@@ -1,4 +1,6 @@
-use rewarded_ads_engine::{RewardedAdsEngine, EngineConfig, AdInfo, AdEvent, EngineEvent, EngineEventListener};
+use rewarded_ads_engine::{
+    AdEvent, AdInfo, EngineConfig, EngineEvent, EngineEventListener, RewardedAdsEngine,
+};
 use std::sync::{Arc, Mutex};
 
 struct TestListener {
@@ -20,12 +22,15 @@ fn test_phase2_event_flow() {
     let mut engine = RewardedAdsEngine::new(config);
 
     let events = Arc::new(Mutex::new(Vec::new()));
-    let listener = Arc::new(TestListener { events: events.clone() });
+    let listener = Arc::new(TestListener {
+        events: events.clone(),
+    });
     engine.set_event_listener(listener);
 
     engine.init().unwrap();
 
-    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
 
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
@@ -63,7 +68,8 @@ fn test_frequency_capping_logic() {
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
 
-    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
 
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
@@ -100,7 +106,10 @@ fn test_fallback_logic() {
 
     // إذا كنا في دولة غير US (مثلاً GLOBAL افتراضياً)
     let decision = engine.select_ad().unwrap();
-    assert_eq!(decision.ad.provider_ad_id, "ad_global", "يجب اختيار الإعلان العالمي كاحتياطي");
+    assert_eq!(
+        decision.ad.provider_ad_id, "ad_global",
+        "يجب اختيار الإعلان العالمي كاحتياطي"
+    );
 }
 
 #[test]
@@ -109,7 +118,8 @@ fn test_lifecycle_state_machine() {
     let mut engine = RewardedAdsEngine::new(config);
     engine.init().unwrap();
 
-    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 

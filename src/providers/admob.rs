@@ -188,7 +188,9 @@ mod tests {
     #[test]
     fn test_admob_config_from_provider_config() {
         let mut config = ProviderConfig::admob("ca-app-pub-xxx", "ca-app-pub-xxx/123");
-        config.extra.insert("test_mode".to_string(), "true".to_string());
+        config
+            .extra
+            .insert("test_mode".to_string(), "true".to_string());
 
         let admob_config = AdMobConfig::try_from(&config).unwrap();
         assert_eq!(admob_config.app_id, "ca-app-pub-xxx");

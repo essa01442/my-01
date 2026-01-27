@@ -135,7 +135,8 @@ impl EngineConfig {
             Some("toml") => Self::from_toml(&content),
             _ => {
                 // محاولة كلا التنسيقين إذا لم يتضح الامتداد
-                Self::from_toml(&content).or_else(|_| Self::from_json(&content))
+                Self::from_toml(&content)
+                    .or_else(|_| Self::from_json(&content))
                     .map_err(|_| ConfigError::ParseError("Unknown file format".to_string()))
             }
         }

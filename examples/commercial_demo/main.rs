@@ -1,5 +1,6 @@
 use rewarded_ads_engine::{
-    RewardedAdsEngine, EngineConfig, EngineEvent, AdEvent, EngineEventListener, AdInfo, ProviderConfig
+    AdEvent, AdInfo, EngineConfig, EngineEvent, EngineEventListener, ProviderConfig,
+    RewardedAdsEngine,
 };
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -17,7 +18,10 @@ impl MyApp {
 
     fn add_balance(&mut self, amount: u32) {
         self.user_balance += amount;
-        println!("💰 MyApp: تم تحديث رصيد المستخدم: {} عملة", self.user_balance);
+        println!(
+            "💰 MyApp: تم تحديث رصيد المستخدم: {} عملة",
+            self.user_balance
+        );
     }
 }
 
@@ -58,25 +62,28 @@ fn main() {
     config.max_daily_ads = 5;
 
     // إضافة مزود وهمي كمثال
-    config.providers.insert("mock_p1".to_string(), ProviderConfig::default());
+    config
+        .providers
+        .insert("mock_p1".to_string(), ProviderConfig::default());
 
     let mut engine = RewardedAdsEngine::new(config);
 
     // إضافة المزود الفعلي للمحرك
-    let provider = rewarded_ads_engine::providers::mock::MockProvider::new("mock_p1").initialized_for_test();
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("mock_p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
 
     // 2. تعيين معالج الأحداث
-    let handler = Arc::new(AdsHandler { app: my_app.clone() });
+    let handler = Arc::new(AdsHandler {
+        app: my_app.clone(),
+    });
     engine.set_event_listener(handler);
 
     // 3. التهيئة
     engine.init().expect("فشل تهيئة المحرك");
 
     // محاكاة وجود إعلانات من السيرفر
-    engine.add_ads(vec![
-        AdInfo::new("mock_p1", "ad_commercial_1", 15, 10.0),
-    ]);
+    engine.add_ads(vec![AdInfo::new("mock_p1", "ad_commercial_1", 15, 10.0)]);
 
     println!("--- محاكاة رحلة المستخدم ---");
 
@@ -85,7 +92,10 @@ fn main() {
         println!("🔎 المستخدم يطلب إعلاناً...");
         match engine.select_ad() {
             Ok(decision) => {
-                println!("🎯 تم اختيار إعلان: {} من مزود: {}", decision.ad.id, decision.ad.provider_id);
+                println!(
+                    "🎯 تم اختيار إعلان: {} من مزود: {}",
+                    decision.ad.id, decision.ad.provider_id
+                );
 
                 // محاكاة العرض
                 engine.on_ad_started();

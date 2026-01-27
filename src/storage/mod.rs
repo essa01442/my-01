@@ -155,8 +155,7 @@ impl FileStorage {
 
         // إنشاء المجلد إذا لم يكن موجوداً
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| StorageError::WriteError(e.to_string()))?;
+            std::fs::create_dir_all(parent).map_err(|e| StorageError::WriteError(e.to_string()))?;
         }
 
         Ok(Self { path })
@@ -167,15 +166,13 @@ impl FileStorage {
             return Ok(StorageData::default());
         }
 
-        let content =
-            std::fs::read_to_string(&self.path).map_err(|e| StorageError::ReadError(e.to_string()))?;
+        let content = std::fs::read_to_string(&self.path)
+            .map_err(|e| StorageError::ReadError(e.to_string()))?;
 
         // فك التشفير البسيط (Base64)
-        let decoded = base64::Engine::decode(
-            &base64::engine::general_purpose::STANDARD,
-            content.trim(),
-        )
-        .map_err(|e| StorageError::SerializationError(e.to_string()))?;
+        let decoded =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, content.trim())
+                .map_err(|e| StorageError::SerializationError(e.to_string()))?;
 
         let json = String::from_utf8(decoded)
             .map_err(|e| StorageError::SerializationError(e.to_string()))?;
@@ -184,8 +181,8 @@ impl FileStorage {
     }
 
     fn write_data(&self, data: &StorageData) -> Result<(), StorageError> {
-        let json =
-            serde_json::to_string(data).map_err(|e| StorageError::SerializationError(e.to_string()))?;
+        let json = serde_json::to_string(data)
+            .map_err(|e| StorageError::SerializationError(e.to_string()))?;
 
         // تشفير بسيط (Base64)
         let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, json);
@@ -227,7 +224,8 @@ impl Storage for FileStorage {
 
     fn clear_all(&self) -> Result<(), StorageError> {
         if self.path.exists() {
-            std::fs::remove_file(&self.path).map_err(|e| StorageError::WriteError(e.to_string()))?;
+            std::fs::remove_file(&self.path)
+                .map_err(|e| StorageError::WriteError(e.to_string()))?;
         }
         Ok(())
     }

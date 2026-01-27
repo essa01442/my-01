@@ -114,7 +114,7 @@ impl<'a> AdSelector<'a> {
         }
 
         // فصل المحلي عن العالمي
-        let (local, global): (Vec<(&AdInfo, bool)>, Vec<(&AdInfo, bool)>) =
+        let (local, global): (Vec<_>, Vec<_>) =
             candidates.into_iter().partition(|(_, is_local)| *is_local);
 
         // محاولة الإعلانات المحلية أولاً
@@ -180,7 +180,10 @@ impl<'a> AdSelector<'a> {
             .iter()
             .max_by(|a, b| {
                 // مقارنة eCPM أولاً (الأعلى أفضل)
-                let ecpm_cmp = a.0.ecpm.partial_cmp(&b.0.ecpm).unwrap_or(std::cmp::Ordering::Equal);
+                let ecpm_cmp =
+                    a.0.ecpm
+                        .partial_cmp(&b.0.ecpm)
+                        .unwrap_or(std::cmp::Ordering::Equal);
 
                 if ecpm_cmp != std::cmp::Ordering::Equal {
                     return ecpm_cmp;
@@ -286,8 +289,7 @@ mod tests {
         catalog.add(ad1);
         catalog.add(ad2);
 
-        let selector =
-            AdSelector::new(&catalog, "US").with_max_age_rating(AgeRating::Everyone);
+        let selector = AdSelector::new(&catalog, "US").with_max_age_rating(AgeRating::Everyone);
 
         let decision = selector.select().unwrap();
         assert_eq!(decision.ad.provider_ad_id, "ad2");

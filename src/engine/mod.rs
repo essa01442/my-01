@@ -224,9 +224,7 @@ impl RewardedAdsEngine {
     /// تعيين الدولة يدوياً
     pub fn set_country_manual(&self, country_code: impl Into<String>) -> Result<(), EngineError> {
         if !self.config.country_detection.allow_manual_override {
-            return Err(EngineError::Config(
-                "التعيين اليدوي غير مسموح".to_string(),
-            ));
+            return Err(EngineError::Config("التعيين اليدوي غير مسموح".to_string()));
         }
 
         let old_country = {

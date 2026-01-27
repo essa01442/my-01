@@ -225,8 +225,7 @@ mod tests {
         source.sim_country = Some("SA".to_string());
         source.network_country = Some("US".to_string());
 
-        let detector =
-            CountryDetector::new(&config).with_data_source(Box::new(source));
+        let detector = CountryDetector::new(&config).with_data_source(Box::new(source));
 
         let result = detector.detect();
         assert_eq!(result.country_code, "SA");
@@ -239,8 +238,7 @@ mod tests {
         let mut source = MockCountryDataSource::default();
         source.network_country = Some("UK".to_string());
 
-        let detector =
-            CountryDetector::new(&config).with_data_source(Box::new(source));
+        let detector = CountryDetector::new(&config).with_data_source(Box::new(source));
 
         let result = detector.detect();
         assert_eq!(result.country_code, "UK");
@@ -267,8 +265,7 @@ mod tests {
         let config = CountryDetectionConfig::default();
         let source = MockCountryDataSource::default();
 
-        let detector =
-            CountryDetector::new(&config).with_data_source(Box::new(source));
+        let detector = CountryDetector::new(&config).with_data_source(Box::new(source));
 
         let result = detector.detect();
         assert_eq!(result.country_code, "GLOBAL");

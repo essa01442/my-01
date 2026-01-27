@@ -3,10 +3,7 @@
 //!
 //! شغّل بـ: cargo run --example basic_usage
 
-use rewarded_ads_engine::{
-    AdInfo, AgeRating, EngineConfig, EngineMode,
-    RewardedAdsEngine,
-};
+use rewarded_ads_engine::{AdInfo, AgeRating, EngineConfig, EngineMode, RewardedAdsEngine};
 
 fn main() {
     println!("=== مثال الاستخدام الأساسي ===\n");
@@ -60,7 +57,11 @@ fn main() {
 
     while engine.can_show_ad() {
         println!("   --- طلب إعلان ---");
-        println!("   المتبقي: {}/{}", engine.remaining_ads_today(), engine.max_daily_ads());
+        println!(
+            "   المتبقي: {}/{}",
+            engine.remaining_ads_today(),
+            engine.max_daily_ads()
+        );
 
         match engine.select_ad() {
             Ok(decision) => {

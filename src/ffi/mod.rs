@@ -43,7 +43,8 @@ impl EngineEventListener for FfiEventListener {
 
             let data = match ad_event {
                 AdEvent::Failed(code) => {
-                    CString::new(format!(r#"{{"error_code": {}}}"#, code as i32)).unwrap_or_default()
+                    CString::new(format!(r#"{{"error_code": {}}}"#, code as i32))
+                        .unwrap_or_default()
                 }
                 _ => CString::new("{}").unwrap_or_default(),
             };
@@ -54,7 +55,6 @@ impl EngineEventListener for FfiEventListener {
         }
     }
 }
-
 
 /// نتيجة FFI
 #[repr(C)]

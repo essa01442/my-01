@@ -135,7 +135,10 @@ impl ProviderManager {
 
     /// الحصول على مزود بالمعرف
     pub fn get_provider(&self, id: &str) -> Option<&dyn AdProvider> {
-        self.providers.iter().find(|p| p.id() == id).map(|p| p.as_ref())
+        self.providers
+            .iter()
+            .find(|p| p.id() == id)
+            .map(|p| p.as_ref())
     }
 
     /// الحصول على مزود متغير بالمعرف
@@ -154,13 +157,13 @@ impl ProviderManager {
 
     /// الحصول على أفضل مزود (أعلى eCPM)
     pub fn best_provider(&self) -> Option<&dyn AdProvider> {
-        self.available_providers()
-            .into_iter()
-            .max_by(|a, b| {
-                let ecpm_a = a.ecpm_hint().unwrap_or(0.0);
-                let ecpm_b = b.ecpm_hint().unwrap_or(0.0);
-                ecpm_a.partial_cmp(&ecpm_b).unwrap_or(std::cmp::Ordering::Equal)
-            })
+        self.available_providers().into_iter().max_by(|a, b| {
+            let ecpm_a = a.ecpm_hint().unwrap_or(0.0);
+            let ecpm_b = b.ecpm_hint().unwrap_or(0.0);
+            ecpm_a
+                .partial_cmp(&ecpm_b)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     }
 
     /// تنظيف جميع المزودين
@@ -200,7 +203,9 @@ mod tests {
         let provider1 = MockProvider::new("test1").initialized_for_test();
         manager.add_provider(Box::new(provider1));
 
-        let provider2 = MockProvider::new("test2").unavailable().initialized_for_test();
+        let provider2 = MockProvider::new("test2")
+            .unavailable()
+            .initialized_for_test();
         manager.add_provider(Box::new(provider2));
 
         let available = manager.available_providers();
