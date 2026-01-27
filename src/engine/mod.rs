@@ -13,8 +13,8 @@ use crate::providers::{AdProvider, ProviderError, ProviderManager};
 use crate::storage::Storage;
 use crate::types::config::EngineConfig;
 use crate::types::{
-    AdDecision, AdErrorCode, AdEvent, AdLifecycleState, CountryResult, DailyCounter, EngineEvent,
-    EngineMode, FrequencyState,
+    AdDecision, AdErrorCode, AdEvent, AdLifecycleState, AdMode, AdSuppressionState, CountryResult,
+    DailyCounter, EngineEvent, EngineMode, FrequencyState,
 };
 use selector::{AdCatalog, AdSelector};
 use std::sync::{Arc, RwLock};
@@ -44,7 +44,9 @@ struct EngineInternalState {
     frequency_state: FrequencyState,
     country_result: Option<CountryResult>,
     current_ad: Option<AdDecision>,
+    current_mode: Option<AdMode>,
     lifecycle_state: AdLifecycleState,
+    suppression_state: AdSuppressionState,
 }
 
 pub struct RewardedAdsEngine {
@@ -67,7 +69,9 @@ impl RewardedAdsEngine {
                 frequency_state: FrequencyState::default(),
                 country_result: None,
                 current_ad: None,
+                current_mode: None,
                 lifecycle_state: AdLifecycleState::Idle,
+                suppression_state: AdSuppressionState::default(),
             }),
             storage,
             catalog: RwLock::new(AdCatalog::new()),
@@ -112,22 +116,33 @@ impl RewardedAdsEngine {
         if let Ok(Some(country)) = self.storage.load_country_result() {
             state.country_result = Some(country);
         }
+        if let Ok(Some(suppression)) = self.storage.load_suppression_state() {
+            state.suppression_state = suppression;
+        }
         Ok(())
     }
 
     fn save_state(&self) -> Result<(), EngineError> {
         let state = self.state.read().unwrap();
+        self.save_state_internal(&state)
+    }
+
+    fn save_state_internal(&self, state: &EngineInternalState) -> Result<(), EngineError> {
         let _ = self.storage.save_daily_counter(&state.daily_counter);
         let _ = self.storage.save_frequency_state(&state.frequency_state);
         if let Some(ref country) = state.country_result {
             let _ = self.storage.save_country_result(country);
         }
+        let _ = self
+            .storage
+            .save_suppression_state(&state.suppression_state);
         Ok(())
     }
 
     pub fn reset_daily_counter_if_needed(&self) -> Result<(), EngineError> {
         let mut state = self.state.write().unwrap();
         if state.daily_counter.reset_if_new_day() {
+            state.suppression_state.reset();
             self.emit_event(EngineEvent::DailyCounterReset);
             drop(state);
             self.save_state()?;
@@ -156,8 +171,8 @@ impl RewardedAdsEngine {
         result
     }
 
-    /// اختيار إعلان (حتمي - Phase 2)
-    pub fn select_ad(&self) -> Result<AdDecision, EngineError> {
+    /// اختيار إعلان (حتمي - Phase 2/3)
+    pub fn select_ad(&self, mode: AdMode) -> Result<AdDecision, EngineError> {
         if !self.initialized {
             return Err(EngineError::NotInitialized);
         }
@@ -171,7 +186,14 @@ impl RewardedAdsEngine {
         {
             return Err(EngineError::InvalidState(state.lifecycle_state));
         }
-        if state.daily_counter.is_at_limit(self.config.max_daily_ads) {
+
+        // Phase 3 Suppression Check
+        if state.suppression_state.is_suppressed() {
+            return Err(EngineError::NoAdAvailable);
+        }
+
+        // Phase 2 Daily Limit Check (Applies to Optional Rewarded Ads)
+        if mode == AdMode::Optional && state.daily_counter.is_at_limit(self.config.max_daily_ads) {
             return Err(EngineError::DailyLimitReached);
         }
 
@@ -216,6 +238,7 @@ impl RewardedAdsEngine {
 
                     let mut state = self.state.write().unwrap();
                     state.current_ad = Some(decision.clone());
+                    state.current_mode = Some(mode);
                     state.lifecycle_state = AdLifecycleState::Loaded;
                     let ad_id = decision.ad.id.clone();
                     let provider_id = decision.ad.provider_id.clone();
@@ -278,48 +301,48 @@ impl RewardedAdsEngine {
     }
 
     pub fn on_ad_completed(&self) -> Result<(), EngineError> {
-        let (ad_id, provider_id) = {
-            let mut state = self.state.write().unwrap();
-            if state.lifecycle_state != AdLifecycleState::Started {
-                return Err(EngineError::InvalidState(state.lifecycle_state));
-            }
+        let mut state = self.state.write().unwrap();
+        if state.lifecycle_state != AdLifecycleState::Started {
+            return Err(EngineError::InvalidState(state.lifecycle_state));
+        }
 
-            let ad = state
-                .current_ad
-                .as_ref()
-                .ok_or(EngineError::NoAdAvailable)?;
-            let ad_id = ad.ad.id.clone();
-            let provider_id = ad.ad.provider_id.clone();
-            let provider_ad_id = ad.ad.provider_ad_id.clone();
+        let ad = state
+            .current_ad
+            .as_ref()
+            .ok_or(EngineError::NoAdAvailable)?;
+        let mode = state.current_mode.ok_or(EngineError::NoAdAvailable)?;
 
+        let ad_id = ad.ad.id.clone();
+        let provider_id = ad.ad.provider_id.clone();
+        let provider_ad_id = ad.ad.provider_ad_id.clone();
+
+        if mode == AdMode::Optional {
             state.daily_counter.increment();
-            state.frequency_state.record_show(&provider_ad_id);
-            state.lifecycle_state = AdLifecycleState::Completed;
+            state.suppression_state.record_rewarded_view();
+        }
 
-            (ad_id, provider_id)
-        };
+        state.frequency_state.record_show(&provider_ad_id);
 
-        self.save_state()?;
+        // 1. Completed
+        state.lifecycle_state = AdLifecycleState::Completed;
+        self.save_state_internal(&state)?;
         self.emit_event(EngineEvent::AdEvent(AdEvent::AdCompleted {
             ad_id: ad_id.clone(),
             provider_id: provider_id.clone(),
         }));
 
-        // الانتقال التلقائي لمنح المكافأة ثم العودة للهدوء
-        {
-            let mut state = self.state.write().unwrap();
-            state.lifecycle_state = AdLifecycleState::RewardGranted;
-        }
+        // 2. RewardGranted
+        state.lifecycle_state = AdLifecycleState::RewardGranted;
         self.emit_event(EngineEvent::AdEvent(AdEvent::RewardGranted {
-            ad_id,
-            provider_id,
+            ad_id: ad_id.clone(),
+            provider_id: provider_id.clone(),
         }));
 
-        {
-            let mut state = self.state.write().unwrap();
-            state.lifecycle_state = AdLifecycleState::Idle;
-            state.current_ad = None;
-        }
+        // 3. Idle
+        state.lifecycle_state = AdLifecycleState::Idle;
+        state.current_ad = None;
+        state.current_mode = None;
+        self.save_state_internal(&state)?;
 
         Ok(())
     }
@@ -346,6 +369,7 @@ impl RewardedAdsEngine {
             let mut state = self.state.write().unwrap();
             state.lifecycle_state = AdLifecycleState::Idle;
             state.current_ad = None;
+            state.current_mode = None;
         }
     }
 
@@ -388,6 +412,32 @@ impl RewardedAdsEngine {
         self.config.max_daily_ads.saturating_sub(self.daily_count())
     }
 
+    pub fn is_ad_suppressed(&self) -> bool {
+        self.state.read().unwrap().suppression_state.is_suppressed()
+    }
+
+    pub fn suppression_remaining(&self) -> Option<std::time::Duration> {
+        self.state
+            .read()
+            .unwrap()
+            .suppression_state
+            .remaining_duration()
+    }
+
+    pub fn daily_rewarded_count(&self) -> u8 {
+        self.state
+            .read()
+            .unwrap()
+            .suppression_state
+            .daily_rewarded_count
+    }
+
+    /// مسح الإخفاء للاختبار فقط
+    pub fn clear_suppression_for_test(&self) {
+        let mut state = self.state.write().unwrap();
+        state.suppression_state.suppressed_until_utc = None;
+    }
+
     pub fn set_country_manual(&self, country_code: impl Into<String>) -> Result<(), EngineError> {
         let code = country_code.into().to_uppercase();
         let old = {
@@ -401,10 +451,10 @@ impl RewardedAdsEngine {
                 code.clone(),
                 crate::types::CountrySource::Manual,
             ));
+            self.save_state_internal(&state)?;
             old
         };
 
-        self.save_state()?;
         self.emit_event(EngineEvent::CountryChanged { old, new: code });
         Ok(())
     }

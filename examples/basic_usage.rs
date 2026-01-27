@@ -4,7 +4,7 @@
  * Licensed under the MIT or Apache-2.0 license.
  */
 use rewarded_ads_engine::{
-    AdEvent, AdInfo, EngineConfig, EngineEvent, EngineEventListener, InMemoryStorage,
+    AdEvent, AdInfo, AdMode, EngineConfig, EngineEvent, EngineEventListener, InMemoryStorage,
     RewardedAdsEngine,
 };
 use std::sync::Arc;
@@ -37,7 +37,7 @@ fn main() {
     engine.add_ads(vec![AdInfo::new("p1", "ad_1", 30, 10.0)]);
 
     if engine.can_show_ad() {
-        if let Ok(decision) = engine.select_ad() {
+        if let Ok(decision) = engine.select_ad(AdMode::Optional) {
             println!("🎯 تم اختيار إعلان: {}", decision.ad.id);
             let _ = engine.on_ad_started();
             let _ = engine.on_ad_completed();

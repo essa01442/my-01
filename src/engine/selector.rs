@@ -12,6 +12,12 @@ pub struct AdCatalog {
     ads: Vec<AdInfo>,
 }
 
+impl Default for AdCatalog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AdCatalog {
     pub fn new() -> Self {
         Self { ads: Vec::new() }

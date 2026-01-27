@@ -118,11 +118,7 @@ impl<'a> CountryDetector<'a> {
             _ => {
                 if tz.starts_with("America/") {
                     Some("US".to_string())
-                } else if tz.starts_with("Europe/") {
-                    None
-                }
-                // غير محدد بما يكفي
-                else {
+                } else {
                     None
                 }
             }
