@@ -22,6 +22,8 @@ pub fn create_test_engine() -> RewardedAdsEngine {
     let storage = std::sync::Arc::new(InMemoryStorage::new());
     RewardedAdsEngine::new(config, storage)
 }
+pub const VERSION: &str = "2.0.0";
+
 pub use country::MockCountryDataSource;
 pub use storage::{sqlite::SqliteStorage, InMemoryStorage, Storage};
 pub use types::config::EngineConfig;
