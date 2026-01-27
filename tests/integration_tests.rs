@@ -23,12 +23,14 @@ fn test_full_engine_lifecycle() {
     engine.init().unwrap();
 
     let ads = vec![
-        AdInfo::new("provider1", "ad1", 30, 5.0),
-        AdInfo::new("provider2", "ad2", 15, 10.0),
+        AdInfo::new("provider1", "ad1", 30, 5.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("provider2", "ad2", 15, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
     ];
     engine.add_ads(ads);
 
-    assert!(engine.can_show_ad());
+    assert!(engine.can_show_ad(AdMode::Optional));
     assert_eq!(engine.daily_count(), 0);
 
     let decision = engine.select_ad(AdMode::Optional).unwrap();
@@ -51,12 +53,15 @@ fn test_daily_limit_enforcement() {
     engine.init().unwrap();
 
     let ads: Vec<_> = (0..5)
-        .map(|i| AdInfo::new("test", format!("ad{}", i), 30, 5.0))
+        .map(|i| {
+            AdInfo::new("test", format!("ad{}", i), 30, 5.0)
+                .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)
+        })
         .collect();
     engine.add_ads(ads);
 
     for _ in 0..2 {
-        assert!(engine.can_show_ad());
+        assert!(engine.can_show_ad(AdMode::Optional));
         let _ = engine.select_ad(AdMode::Optional).unwrap();
         let _ = engine.on_ad_started();
         let _ = engine.on_ad_completed();
@@ -64,7 +69,7 @@ fn test_daily_limit_enforcement() {
         engine.clear_suppression_for_test();
     }
 
-    assert!(!engine.can_show_ad());
+    assert!(!engine.can_show_ad(AdMode::Optional));
     assert!(engine.select_ad(AdMode::Optional).is_err());
 }
 
@@ -78,7 +83,8 @@ fn test_frequency_capping() {
     add_mock_provider(&engine, "test");
     engine.init().unwrap();
 
-    engine.add_ads(vec![AdInfo::new("test", "mock_ad_1", 30, 5.0)]);
+    engine.add_ads(vec![AdInfo::new("test", "mock_ad_1", 30, 5.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
 
     let _ = engine.select_ad(AdMode::Optional).unwrap();
     let _ = engine.on_ad_started();
@@ -97,9 +103,12 @@ fn test_ecpm_based_selection() {
     engine.init().unwrap();
 
     let ads = vec![
-        AdInfo::new("low", "low_ecpm", 30, 1.0),
-        AdInfo::new("high", "high_ecpm", 30, 10.0),
-        AdInfo::new("med", "med_ecpm", 30, 5.0),
+        AdInfo::new("low", "low_ecpm", 30, 1.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("high", "high_ecpm", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("med", "med_ecpm", 30, 5.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
     ];
     engine.add_ads(ads);
 
@@ -117,10 +126,12 @@ fn test_age_rating_filter() {
     add_mock_provider(&engine, "test");
     engine.init().unwrap();
 
-    let mut mature_ad = AdInfo::new("test", "mature", 30, 100.0);
+    let mut mature_ad = AdInfo::new("test", "mature", 30, 100.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo);
     mature_ad.age_rating = AgeRating::Age18Plus;
 
-    let mut safe_ad = AdInfo::new("test", "safe", 30, 1.0);
+    let mut safe_ad = AdInfo::new("test", "safe", 30, 1.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo);
     safe_ad.age_rating = AgeRating::Everyone;
 
     engine.add_ads(vec![mature_ad, safe_ad]);
@@ -138,10 +149,12 @@ fn test_local_vs_global_ads() {
 
     engine.set_country_manual("SA").unwrap();
 
-    let mut local_ad = AdInfo::new("local", "local_ad", 30, 5.0);
+    let mut local_ad = AdInfo::new("local", "local_ad", 30, 5.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo);
     local_ad.target_countries = vec!["SA".to_string()];
 
-    let global_ad = AdInfo::new("global", "global_ad", 30, 10.0);
+    let global_ad = AdInfo::new("global", "global_ad", 30, 10.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo);
 
     engine.add_ads(vec![local_ad, global_ad]);
 
@@ -159,7 +172,7 @@ fn test_disabled_mode() {
     let mut engine = RewardedAdsEngine::new(config, storage);
     engine.init().unwrap();
 
-    assert!(!engine.can_show_ad());
+    assert!(!engine.can_show_ad(AdMode::Optional));
 }
 
 #[test]

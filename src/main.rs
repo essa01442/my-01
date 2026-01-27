@@ -54,8 +54,8 @@ fn main() {
         );
         println!("  المتبقي: {}", engine.remaining_ads_today());
 
-        if !engine.can_show_ad() {
-            println!("  [!] لا يمكن عرض المزيد من الإعلانات\n");
+        if !engine.can_show_ad(AdMode::Optional) {
+            println!("  [!] لا يمكن عرض المزيد من الإعلانات الاختيارية\n");
             break;
         }
 

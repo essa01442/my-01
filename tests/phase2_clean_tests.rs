@@ -36,7 +36,8 @@ fn test_lifecycle_transitions() {
     let provider =
         rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
-    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
 
     // 1. Idle -> Loaded
     let decision = engine.select_ad(AdMode::Optional).unwrap();
@@ -75,7 +76,8 @@ fn test_invalid_transitions() {
     let provider =
         rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
-    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
 
     engine.select_ad(AdMode::Optional).unwrap(); // حالة Loaded
     let result = engine.on_ad_completed();
@@ -92,7 +94,8 @@ fn test_state_failed_recovery() {
     let provider =
         rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
-    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
 
     engine.select_ad(AdMode::Optional).unwrap();
     engine.on_ad_failed(rewarded_ads_engine::AdErrorCode::Unknown);
@@ -144,8 +147,10 @@ fn test_provider_fallback_logic() {
     engine.add_provider(Box::new(p2));
 
     engine.add_ads(vec![
-        AdInfo::new("p1", "ad_fail", 30, 100.0), // eCPM أعلى ولكنه سيفشل
-        AdInfo::new("p2", "ad_ok", 30, 10.0),
+        AdInfo::new("p1", "ad_fail", 30, 100.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo), // eCPM أعلى ولكنه سيفشل
+        AdInfo::new("p2", "ad_ok", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
     ]);
 
     let decision = engine.select_ad(AdMode::Optional).unwrap();

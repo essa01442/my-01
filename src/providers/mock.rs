@@ -8,7 +8,7 @@
 
 use crate::providers::{AdProvider, ProviderError};
 use crate::types::config::ProviderConfig;
-use crate::types::AdInfo;
+use crate::types::{AdInfo, AdType};
 use async_trait::async_trait;
 
 pub struct MockProvider {
@@ -16,6 +16,7 @@ pub struct MockProvider {
     available: bool,
     initialized: bool,
     fail_load: bool,
+    next_ad_type: AdType,
 }
 
 impl MockProvider {
@@ -25,6 +26,7 @@ impl MockProvider {
             available: true,
             initialized: false,
             fail_load: false,
+            next_ad_type: AdType::default(),
         }
     }
 
@@ -41,6 +43,10 @@ impl MockProvider {
     pub fn with_failing_load(mut self) -> Self {
         self.fail_load = true;
         self
+    }
+
+    pub fn set_next_ad_type(&mut self, ad_type: AdType) {
+        self.next_ad_type = ad_type;
     }
 }
 
@@ -69,7 +75,7 @@ impl AdProvider for MockProvider {
             return Err(ProviderError::LoadFailed("Mock failure".into()));
         }
 
-        Ok(AdInfo::new(&self.id, "mock_ad_1", 30, 10.0))
+        Ok(AdInfo::new(&self.id, "mock_ad_1", 30, 10.0).with_type(self.next_ad_type))
     }
 
     async fn show(&mut self, _ad: &AdInfo) -> Result<(), ProviderError> {
