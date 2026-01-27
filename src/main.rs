@@ -1,7 +1,7 @@
 //! أداة سطر الأوامر للاختبار
 //! CLI tool for testing
 
-use rewarded_ads_engine::{create_test_engine, AdInfo, VERSION};
+use rewarded_ads_engine::{create_test_engine, AdInfo, AdMode, VERSION};
 
 fn main() {
     println!("===========================================");
@@ -59,7 +59,7 @@ fn main() {
             break;
         }
 
-        match engine.select_ad() {
+        match engine.select_ad(AdMode::Optional) {
             Ok(decision) => {
                 println!("  [✓] تم اختيار إعلان:");
                 println!("      - المعرف: {}", decision.ad.provider_ad_id);

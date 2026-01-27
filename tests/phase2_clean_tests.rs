@@ -4,7 +4,7 @@
  * Licensed under the MIT or Apache-2.0 license.
  */
 use rewarded_ads_engine::{
-    AdEvent, AdInfo, CountrySource, EngineConfig, EngineEvent, EngineEventListener,
+    AdEvent, AdInfo, AdMode, CountrySource, EngineConfig, EngineEvent, EngineEventListener,
     InMemoryStorage, MockCountryDataSource, RewardedAdsEngine,
 };
 use std::sync::{Arc, Mutex};
@@ -39,7 +39,7 @@ fn test_lifecycle_transitions() {
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
     // 1. Idle -> Loaded
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_ad_id, "mock_ad_1");
 
     // 2. Loaded -> Started
@@ -77,7 +77,7 @@ fn test_invalid_transitions() {
     engine.add_provider(Box::new(provider));
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
-    engine.select_ad().unwrap(); // حالة Loaded
+    engine.select_ad(AdMode::Optional).unwrap(); // حالة Loaded
     let result = engine.on_ad_completed();
     assert!(result.is_err());
 }
@@ -94,7 +94,7 @@ fn test_state_failed_recovery() {
     engine.add_provider(Box::new(provider));
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
-    engine.select_ad().unwrap();
+    engine.select_ad(AdMode::Optional).unwrap();
     engine.on_ad_failed(rewarded_ads_engine::AdErrorCode::Unknown);
 
     // التأكد من العودة لحالة Idle وإمكانية البدء من جديد
@@ -102,7 +102,7 @@ fn test_state_failed_recovery() {
         engine.get_lifecycle_state(),
         rewarded_ads_engine::AdLifecycleState::Idle
     ));
-    assert!(engine.select_ad().is_ok());
+    assert!(engine.select_ad(AdMode::Optional).is_ok());
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn test_provider_fallback_logic() {
         AdInfo::new("p2", "ad_ok", 30, 10.0),
     ]);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_id, "p2");
     assert_eq!(decision.ad.provider_ad_id, "mock_ad_1");
 }

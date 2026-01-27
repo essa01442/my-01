@@ -9,7 +9,7 @@
 use crate::engine::{EngineEventListener, RewardedAdsEngine};
 use crate::storage::InMemoryStorage;
 use crate::types::config::EngineConfig;
-use crate::types::{AdErrorCode, EngineEvent, ProviderResult};
+use crate::types::{AdErrorCode, AdMode, EngineEvent, ProviderResult};
 use std::ffi::{c_char, c_int, CString};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -60,16 +60,59 @@ pub unsafe extern "C" fn rewarded_ads_set_callback(callback: FfiEventCallback) {
     }
 }
 
-/// طلب إعلان (حتمي)
+/// طلب إعلان (حتمي) - افتراضياً اختياري للتوافق
 #[no_mangle]
 pub extern "C" fn rewarded_ads_select() -> c_int {
+    rewarded_ads_select_with_mode(1)
+}
+
+/// طلب إعلان بنمط معين (0=إجباري، 1=اختياري)
+#[no_mangle]
+pub extern "C" fn rewarded_ads_select_with_mode(mode: c_int) -> c_int {
     if let Some(engine_arc) = ENGINE.get() {
         let engine = engine_arc.lock().unwrap();
-        if engine.select_ad().is_ok() {
+        let ad_mode = if mode == 0 {
+            AdMode::Mandatory
+        } else {
+            AdMode::Optional
+        };
+        if engine.select_ad(ad_mode).is_ok() {
             return 0;
         }
     }
     -1
+}
+
+/// هل الإعلانات مخفية حالياً؟
+#[no_mangle]
+pub extern "C" fn rewarded_ads_is_suppressed() -> bool {
+    ENGINE
+        .get()
+        .map(|e| e.lock().unwrap().is_ad_suppressed())
+        .unwrap_or(false)
+}
+
+/// كم عدد الإعلانات الاختيارية المشاهدة اليوم؟
+#[no_mangle]
+pub extern "C" fn rewarded_ads_daily_rewarded_count() -> c_int {
+    ENGINE
+        .get()
+        .map(|e| e.lock().unwrap().daily_rewarded_count() as c_int)
+        .unwrap_or(0)
+}
+
+/// كم ثانية متبقية في الإخفاء؟
+#[no_mangle]
+pub extern "C" fn rewarded_ads_suppression_remaining_seconds() -> c_int {
+    ENGINE
+        .get()
+        .and_then(|e| {
+            e.lock()
+                .unwrap()
+                .suppression_remaining()
+                .map(|d| d.as_secs() as c_int)
+        })
+        .unwrap_or(0)
 }
 
 /// الحصول على حالة المحرك الحالية (JSON)
