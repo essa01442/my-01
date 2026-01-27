@@ -72,6 +72,21 @@ pub extern "C" fn rewarded_ads_select() -> c_int {
     -1
 }
 
+/// الحصول على حالة المحرك الحالية (JSON)
+#[no_mangle]
+pub extern "C" fn rewarded_ads_get_state() -> *mut c_char {
+    if let Some(engine_arc) = ENGINE.get() {
+        let engine = engine_arc.lock().unwrap();
+        let state = engine.get_lifecycle_state();
+        if let Ok(json) = serde_json::to_string(&state) {
+            if let Ok(c_str) = CString::new(json) {
+                return c_str.into_raw();
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+
 /// إخطار بفشل العرض
 #[no_mangle]
 pub extern "C" fn rewarded_ads_on_failed(code: c_int) {

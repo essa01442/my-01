@@ -66,6 +66,43 @@ fn test_invalid_transitions() {
     // محاولة البدء بدون تحميل
     let result = engine.on_ad_started();
     assert!(result.is_err());
+
+    // محاولة الإكمال بدون بدء
+    let result = engine.on_ad_completed();
+    assert!(result.is_err());
+
+    // محاولة الإكمال في حالة Loaded
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    engine.add_provider(Box::new(provider));
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+
+    engine.select_ad().unwrap(); // حالة Loaded
+    let result = engine.on_ad_completed();
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_state_failed_recovery() {
+    let config = EngineConfig::test_config();
+    let storage = Arc::new(InMemoryStorage::new());
+    let mut engine = RewardedAdsEngine::new(config, storage);
+    engine.init().unwrap();
+
+    let provider =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
+    engine.add_provider(Box::new(provider));
+    engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
+
+    engine.select_ad().unwrap();
+    engine.on_ad_failed(rewarded_ads_engine::AdErrorCode::Unknown);
+
+    // التأكد من العودة لحالة Idle وإمكانية البدء من جديد
+    assert!(matches!(
+        engine.get_lifecycle_state(),
+        rewarded_ads_engine::AdLifecycleState::Idle
+    ));
+    assert!(engine.select_ad().is_ok());
 }
 
 #[test]
