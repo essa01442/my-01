@@ -21,10 +21,10 @@ required-features = ["cli"]
 
 [features]
 default = ["sqlite-storage"]
-sqlite-storage = ["rusqlite"]
-file-storage = []
-cli = []
-ffi = []
+sqlite-storage = ["rusqlite"]  # تخزين SQLite
+# ملاحظة: FileStorage متاح دائماً بدون feature خاصة
+cli = []   # أداة سطر الأوامر
+ffi = []   # واجهة FFI للتكامل
 
 [dependencies]
 # تسلسل البيانات
@@ -54,7 +54,7 @@ thiserror = "1.0"
 # FFI
 libc = "0.2"
 
-# تشفير بسيط للتخزين
+# ترميز Base64 للتخزين المحلي (ليس تشفيراً أمنياً)
 base64 = "0.22"
 
 [dev-dependencies]
