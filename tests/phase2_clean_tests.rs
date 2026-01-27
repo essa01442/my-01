@@ -4,7 +4,7 @@
  * Licensed under the MIT or Apache-2.0 license.
  */
 use rewarded_ads_engine::{
-    AdEvent, AdInfo, CountrySource, EngineConfig, EngineEvent, EngineEventListener,
+    AdEvent, AdInfo, AdMode, CountrySource, EngineConfig, EngineEvent, EngineEventListener,
     InMemoryStorage, MockCountryDataSource, RewardedAdsEngine,
 };
 use std::sync::{Arc, Mutex};
@@ -39,7 +39,7 @@ fn test_lifecycle_transitions() {
     engine.add_ads(vec![AdInfo::new("p1", "ad1", 30, 10.0)]);
 
     // 1. Idle -> Loaded
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_ad_id, "mock_ad_1");
 
     // 2. Loaded -> Started
@@ -111,14 +111,14 @@ fn test_provider_fallback_logic() {
         AdInfo::new("p2", "ad_ok", 30, 10.0),
     ]);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_id, "p2");
     assert_eq!(decision.ad.provider_ad_id, "mock_ad_1");
 }
 
 #[test]
 fn test_utc_daily_reset() {
-    use chrono::{Utc};
+    use chrono::Utc;
     use rewarded_ads_engine::types::DailyCounter;
 
     let mut counter = DailyCounter::default();

@@ -11,6 +11,7 @@ pub mod config;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::time::Duration;
 use uuid::Uuid;
 
 /// وضع تشغيل المحرك
@@ -121,6 +122,73 @@ pub struct AdDecision {
 pub enum SelectionReason {
     CountryMatch,
     GlobalFallback,
+}
+
+/// نمط عرض الإعلان
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdMode {
+    /// إعلان إجباري (لا حد عددي، يختفي بالـ suppression)
+    Mandatory,
+    /// إعلان اختياري مكافأة (يُستخدم لإخفاء الإعلانات)
+    Optional,
+}
+
+/// حالة إخفاء الإعلانات
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AdSuppressionState {
+    /// وقت انتهاء الإخفاء (Unix Timestamp UTC)
+    pub suppressed_until_utc: Option<i64>,
+    /// عدد الإعلانات الاختيارية المشاهدة اليوم
+    pub daily_rewarded_count: u8,
+}
+
+impl AdSuppressionState {
+    pub fn is_suppressed(&self) -> bool {
+        match self.suppressed_until_utc {
+            Some(until) => Utc::now().timestamp() < until,
+            None => false,
+        }
+    }
+
+    pub fn remaining_duration(&self) -> Option<Duration> {
+        self.suppressed_until_utc.and_then(|until| {
+            let now = Utc::now().timestamp();
+            if until > now {
+                Some(Duration::from_secs((until - now) as u64))
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn record_rewarded_view(&mut self) {
+        self.daily_rewarded_count += 1;
+        let now = Utc::now().timestamp();
+
+        if self.daily_rewarded_count >= 3 {
+            // إخفاء حتى نهاية اليوم UTC
+            let now_utc = Utc::now();
+            let end_of_day = now_utc
+                .date_naive()
+                .and_hms_opt(23, 59, 59)
+                .and_then(|t| t.and_local_timezone(Utc).single())
+                .map(|t| t.timestamp())
+                .unwrap_or(now + 86400); // احتياطي
+            self.suppressed_until_utc = Some(end_of_day);
+        } else {
+            // إخفاء لمدة ساعة
+            let until = now + 3600;
+            // إذا كان هناك إخفاء حالي أبعد، نحتفظ به (أو نجدده؟ القاعدة تقول "ساعة واحدة" لكل مشاهدة حتى 3)
+            // سأفترض التجديد لساعة من الآن.
+            self.suppressed_until_utc = Some(until);
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.daily_rewarded_count = 0;
+        self.suppressed_until_utc = None;
+    }
 }
 
 /// نتيجة تحديد الدولة

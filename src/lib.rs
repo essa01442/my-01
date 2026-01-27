@@ -26,6 +26,6 @@ pub use country::MockCountryDataSource;
 pub use storage::{sqlite::SqliteStorage, InMemoryStorage, Storage};
 pub use types::config::EngineConfig;
 pub use types::{
-    AdDecision, AdErrorCode, AdEvent, AdInfo, AdLifecycleState, AgeRating, CountryResult,
+    AdDecision, AdErrorCode, AdEvent, AdInfo, AdLifecycleState, AdMode, AgeRating, CountryResult,
     CountrySource, EngineEvent, EngineMode,
 };
