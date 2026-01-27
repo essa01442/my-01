@@ -6,65 +6,15 @@
 //! - Kotlin (عبر JNI)
 //! - Swift (عبر C interop)
 
-use crate::engine::{EngineEventListener, RewardedAdsEngine};
+use crate::engine::RewardedAdsEngine;
 use crate::types::config::EngineConfig;
-use crate::types::{AdErrorCode, AdEvent, EngineEvent};
+use crate::types::{AdErrorCode, EngineMode};
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// المحرك العام
 static ENGINE: OnceLock<Arc<Mutex<RewardedAdsEngine>>> = OnceLock::new();
-
-/// نوع وظيفة الـ Callback للأحداث
-pub type FfiEventCallback = unsafe extern "C" fn(event_type: c_int, data: *const c_char);
-
-/// مستمع الأحداث لـ FFI
-struct FfiEventListener {
-    callback: FfiEventCallback,
-}
-
-impl EngineEventListener for FfiEventListener {
-    fn on_event(&self, event: EngineEvent) {
-        if let EngineEvent::AdEvent(ad_event) = event {
-            let event_type = match ad_event {
-                AdEvent::Loaded => 1,
-                AdEvent::Started => 2,
-                AdEvent::Completed => 3,
-                AdEvent::RewardGranted => 4,
-                AdEvent::Failed(_) => 5,
-            };
-
-            let data = match ad_event {
-                AdEvent::Failed(code) => {
-                    CString::new(format!(r#"{{"error_code": {}}}"#, code as i32)).unwrap_or_default()
-                }
-                _ => CString::new("{}").unwrap_or_default(),
-            };
-
-            unsafe {
-                (self.callback)(event_type, data.as_ptr());
-            }
-        }
-    }
-}
-
-/// تحرير نتيجة المزود
-///
-/// # Safety
-/// يجب أن يكون المؤشر صالحاً
-#[no_mangle]
-pub unsafe extern "C" fn rewarded_ads_free_provider_result(result: *mut FfiProviderResult) {
-    if !result.is_null() {
-        let result = Box::from_raw(result);
-        if !result.provider_id.is_null() {
-            let _ = CString::from_raw(result.provider_id);
-        }
-        if !result.message.is_null() {
-            let _ = CString::from_raw(result.message);
-        }
-    }
-}
 
 /// نتيجة FFI
 #[repr(C)]
@@ -112,15 +62,6 @@ pub struct FfiAdDecision {
     pub is_fallback: bool,
 }
 
-/// نتيجة عملية المزود
-#[repr(C)]
-pub struct FfiProviderResult {
-    pub provider_id: *mut c_char,
-    pub success: bool,
-    pub error_code: c_int,
-    pub message: *mut c_char,
-}
-
 /// تهيئة المحرك
 ///
 /// # Safety
@@ -151,27 +92,8 @@ pub unsafe extern "C" fn rewarded_ads_init(config_json: *const c_char) -> FfiRes
         return FfiResult::error(AdErrorCode::ConfigError, &e.to_string());
     }
 
-    // إذا كان المحرك موجوداً بالفعل، لا نفعل شيئاً أو نعيد خطأ
-    if ENGINE.get().is_some() {
-        return FfiResult::success();
-    }
-
     let _ = ENGINE.set(Arc::new(Mutex::new(engine)));
     FfiResult::success()
-}
-
-/// تعيين وظيفة الـ Callback للأحداث
-///
-/// # Safety
-/// يجب أن تكون الوظيفة صالحة طوال فترة عمل المحرك
-#[no_mangle]
-pub unsafe extern "C" fn rewarded_ads_set_event_callback(callback: FfiEventCallback) {
-    if let Some(engine_arc) = ENGINE.get() {
-        if let Ok(mut engine) = engine_arc.lock() {
-            let listener = Arc::new(FfiEventListener { callback });
-            engine.set_event_listener(listener);
-        }
-    }
 }
 
 /// تهيئة المحرك بالإعدادات الافتراضية
@@ -300,39 +222,9 @@ pub extern "C" fn rewarded_ads_on_failed(error_code: c_int) {
                 3 => AdErrorCode::EngineDisabled,
                 4 => AdErrorCode::StorageError,
                 5 => AdErrorCode::ProviderError,
-                6 => AdErrorCode::ConfigError,
-                7 => AdErrorCode::AdExpired,
-                8 => AdErrorCode::FrequencyLimited,
                 _ => AdErrorCode::Unknown,
             };
             e.on_ad_failed(code);
-        }
-    }
-}
-
-/// إشعار بنتيجة من مزود إعلانات
-///
-/// # Safety
-/// يجب أن يكون result مؤشراً صالحاً
-#[no_mangle]
-pub unsafe extern "C" fn rewarded_ads_on_provider_result(result: *const FfiProviderResult) {
-    if result.is_null() {
-        return;
-    }
-
-    if let Some(engine) = ENGINE.get() {
-        if let Ok(e) = engine.lock() {
-            let res = &*result;
-            if res.success {
-                // في حال النجاح، يمكننا تسجيل ذلك إذا لزم الأمر
-            } else {
-                let code = match res.error_code {
-                    1 => AdErrorCode::NoAdAvailable,
-                    5 => AdErrorCode::ProviderError,
-                    _ => AdErrorCode::ProviderError,
-                };
-                e.on_ad_failed(code);
-            }
         }
     }
 }
