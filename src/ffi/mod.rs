@@ -1,3 +1,9 @@
+/*
+ * Rewarded Video Ads Engine
+ * Copyright (c) 2024 Rewarded Ads Engine Team
+ * Licensed under the MIT or Apache-2.0 license.
+ * For commercial licensing, see LICENSE_MODELS.md.
+ */
 //! واجهة FFI للتكامل مع المنصات الأخرى
 //! FFI interface for platform integration
 //!

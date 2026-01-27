@@ -1,3 +1,9 @@
+/*
+ * Rewarded Video Ads Engine
+ * Copyright (c) 2024 Rewarded Ads Engine Team
+ * Licensed under the MIT or Apache-2.0 license.
+ * For commercial licensing, see LICENSE_MODELS.md.
+ */
 //! الأنواع والهياكل الأساسية للمحرك
 //! Types and core structures for the engine
 

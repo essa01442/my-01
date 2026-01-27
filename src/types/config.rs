@@ -1,3 +1,9 @@
+/*
+ * Rewarded Video Ads Engine
+ * Copyright (c) 2024 Rewarded Ads Engine Team
+ * Licensed under the MIT or Apache-2.0 license.
+ * For commercial licensing, see LICENSE_MODELS.md.
+ */
 //! تكوين المحرك
 //! Engine configuration
 
@@ -106,6 +112,33 @@ impl EngineConfig {
     pub fn with_provider(mut self, id: impl Into<String>, config: ProviderConfig) -> Self {
         self.providers.insert(id.into(), config);
         self
+    }
+
+    /// تحميل التكوين من JSON
+    pub fn from_json(json: &str) -> Result<Self, ConfigError> {
+        serde_json::from_str(json).map_err(|e| ConfigError::ParseError(format!("JSON: {}", e)))
+    }
+
+    /// تحميل التكوين من TOML
+    pub fn from_toml(toml_str: &str) -> Result<Self, ConfigError> {
+        toml::from_str(toml_str).map_err(|e| ConfigError::ParseError(format!("TOML: {}", e)))
+    }
+
+    /// تحميل التكوين من ملف
+    pub fn from_file(path: impl AsRef<std::path::Path>) -> Result<Self, ConfigError> {
+        let path = path.as_ref();
+        let content = std::fs::read_to_string(path)
+            .map_err(|e| ConfigError::ParseError(format!("File read: {}", e)))?;
+
+        match path.extension().and_then(|s| s.to_str()) {
+            Some("json") => Self::from_json(&content),
+            Some("toml") => Self::from_toml(&content),
+            _ => {
+                // محاولة كلا التنسيقين إذا لم يتضح الامتداد
+                Self::from_toml(&content).or_else(|_| Self::from_json(&content))
+                    .map_err(|_| ConfigError::ParseError("Unknown file format".to_string()))
+            }
+        }
     }
 
     /// التحقق من صحة التكوين
@@ -320,5 +353,42 @@ mod tests {
         assert_eq!(config.mode, EngineMode::Test);
         assert!(config.storage_path.is_some());
         assert!(config.providers.contains_key("admob"));
+    }
+
+    #[test]
+    fn test_from_json() {
+        let json = r#"{
+            "mode": "test",
+            "max_daily_ads": 10
+        }"#;
+        let config = EngineConfig::from_json(json).unwrap();
+        assert_eq!(config.mode, EngineMode::Test);
+        assert_eq!(config.max_daily_ads, 10);
+    }
+
+    #[test]
+    fn test_from_toml() {
+        let toml = r#"
+            mode = "test"
+            max_daily_ads = 15
+        "#;
+        let config = EngineConfig::from_toml(toml).unwrap();
+        assert_eq!(config.mode, EngineMode::Test);
+        assert_eq!(config.max_daily_ads, 15);
+    }
+
+    #[test]
+    fn test_from_file() {
+        let toml = r#"
+            mode = "test"
+            max_daily_ads = 20
+        "#;
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("config.toml");
+        std::fs::write(&file_path, toml).unwrap();
+
+        let config = EngineConfig::from_file(file_path).unwrap();
+        assert_eq!(config.mode, EngineMode::Test);
+        assert_eq!(config.max_daily_ads, 20);
     }
 }
