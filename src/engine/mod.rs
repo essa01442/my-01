@@ -116,6 +116,11 @@ impl RewardedAdsEngine {
         self
     }
 
+    /// تحديث مستمع الأحداث
+    pub fn set_event_listener(&mut self, listener: Arc<dyn EngineEventListener>) {
+        self.event_listener = Some(listener);
+    }
+
     /// تعيين مصدر بيانات الدولة
     pub fn with_country_source(mut self, source: Arc<dyn CountryDataSource>) -> Self {
         self.country_source = Some(source);
@@ -181,18 +186,11 @@ impl RewardedAdsEngine {
         }
 
         // تحديد جديد
-        let detector = CountryDetector::new(&self.config.country_detection);
-        let detector = match &self.country_source {
-            Some(source) => {
-                // إنشاء نسخة من المصدر للاستخدام
-                detector
-            }
-            None => detector,
-        };
+        let _detector = CountryDetector::new(&self.config.country_detection);
 
-        let result = if let Some(ref source) = self.country_source {
+        let result = if let Some(ref _source) = self.country_source {
             // تنفيذ التحديد باستخدام المصدر
-            let mock_detector = CountryDetector::new(&self.config.country_detection);
+            let _mock_detector = CountryDetector::new(&self.config.country_detection);
             // في التنفيذ الفعلي، سيستخدم المصدر
             CountryResult::global()
         } else {
@@ -313,10 +311,14 @@ impl RewardedAdsEngine {
             state.current_ad = Some(decision.clone());
         }
 
+        self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Loaded));
+
         Ok(decision)
     }
 
     /// بدء عرض الإعلان
+    ///
+    /// مسؤولية التطبيق: التأكد من أن الإعلان يغطي الشاشة ومنع التفاعل مع المحتوى.
     pub fn on_ad_started(&self) {
         let ad_id = {
             let state = self.state.read().unwrap();
@@ -325,10 +327,14 @@ impl RewardedAdsEngine {
 
         if let Some(id) = ad_id {
             self.emit_event(EngineEvent::AdShowStarted { ad_id: id });
+            self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Started));
         }
     }
 
     /// اكتمال عرض الإعلان
+    ///
+    /// مسؤولية المحرك: تحديث العدادات، تكرار الإعلان، وإصدار حدث المكافأة.
+    /// مسؤولية التطبيق: منح المكافأة الفعلية للمستخدم في قاعدة بياناته.
     pub fn on_ad_completed(&self) {
         let ad_id = {
             let state = self.state.read().unwrap();
@@ -350,6 +356,10 @@ impl RewardedAdsEngine {
                 ad_id: id,
                 watched_seconds: 0, // يجب تمريرها من طبقة المنصة
             });
+
+            // إصدار أحداث المرحلة الثانية
+            self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Completed));
+            self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::RewardGranted));
         }
     }
 
@@ -363,8 +373,12 @@ impl RewardedAdsEngine {
         };
 
         if let Some(id) = ad_id {
-            self.emit_event(EngineEvent::AdShowFailed { ad_id: id, error: code });
+            self.emit_event(EngineEvent::AdShowFailed {
+                ad_id: id,
+                error: code,
+            });
         }
+        self.emit_event(EngineEvent::AdEvent(crate::types::AdEvent::Failed(code)));
     }
 
     /// إعادة تعيين العداد اليومي إذا لزم الأمر

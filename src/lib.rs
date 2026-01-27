@@ -49,10 +49,10 @@ pub mod storage;
 pub mod types;
 
 // إعادة تصدير الأنواع الرئيسية
-pub use engine::RewardedAdsEngine;
+pub use engine::{EngineEventListener, RewardedAdsEngine};
 pub use types::config::{EngineConfig, ProviderConfig};
 pub use types::{
-    AdCategory, AdDecision, AdErrorCode, AdInfo, AgeRating, CountryResult, CountrySource,
+    AdCategory, AdDecision, AdErrorCode, AdEvent, AdInfo, AgeRating, CountryResult, CountrySource,
     DailyCounter, EngineEvent, EngineMode, FrequencyState, SelectionReason, VersionInfo,
 };
 

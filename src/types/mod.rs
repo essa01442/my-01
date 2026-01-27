@@ -372,6 +372,24 @@ pub enum EngineEvent {
     DailyCounterReset,
     /// تغير رمز الدولة
     CountryChanged { old: String, new: String },
+    /// حدث إعلان (للمرحلة الثانية)
+    AdEvent(AdEvent),
+}
+
+/// أحداث الإعلان الموحدة للمنصات
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AdEvent {
+    /// تم تحميل الإعلان وجاهز للعرض
+    Loaded,
+    /// بدأ عرض الإعلان
+    Started,
+    /// اكتمل عرض الإعلان
+    Completed,
+    /// تم منح المكافأة للمستخدم
+    RewardGranted,
+    /// فشل في تحميل أو عرض الإعلان
+    Failed(AdErrorCode),
 }
 
 /// معلومات الإصدار
