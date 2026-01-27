@@ -210,14 +210,7 @@ impl AdSuppressionState {
 
         if self.daily_rewarded_count >= 3 {
             // إخفاء حتى نهاية اليوم UTC
-            let now_utc = Utc::now();
-            let end_of_day = now_utc
-                .date_naive()
-                .and_hms_opt(23, 59, 59)
-                .and_then(|t| t.and_local_timezone(Utc).single())
-                .map(|t| t.timestamp())
-                .unwrap_or(now + 86400); // احتياطي
-            self.suppressed_until_utc = Some(end_of_day);
+            self.suppressed_until_utc = Some(get_end_of_day_utc());
         } else {
             // إخفاء لمدة ساعة
             let until = now + 3600;
@@ -229,6 +222,16 @@ impl AdSuppressionState {
         self.daily_rewarded_count = 0;
         self.suppressed_until_utc = None;
     }
+}
+
+/// الحصول على وقت نهاية اليوم بتوقيت UTC (Unix Timestamp)
+pub fn get_end_of_day_utc() -> i64 {
+    let now = Utc::now();
+    now.date_naive()
+        .and_hms_opt(23, 59, 59)
+        .and_then(|t| t.and_local_timezone(Utc).single())
+        .map(|t| t.timestamp())
+        .unwrap_or_else(|| now.timestamp() + 86400) // احتياطي في حال فشل الحساب
 }
 
 /// نتيجة تحديد الدولة

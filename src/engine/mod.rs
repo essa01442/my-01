@@ -47,6 +47,8 @@ struct EngineInternalState {
     current_mode: Option<AdMode>,
     lifecycle_state: AdLifecycleState,
     suppression_state: AdSuppressionState,
+    /// معرف آخر إعلان تم احتسابه (لمنع التكرار)
+    last_completed_ad_id: Option<String>,
 }
 
 pub struct RewardedAdsEngine {
@@ -72,6 +74,7 @@ impl RewardedAdsEngine {
                 current_mode: None,
                 lifecycle_state: AdLifecycleState::Idle,
                 suppression_state: AdSuppressionState::default(),
+                last_completed_ad_id: None,
             }),
             storage,
             catalog: RwLock::new(AdCatalog::new()),
@@ -338,10 +341,14 @@ impl RewardedAdsEngine {
             // 1. الانتقال لحالة الاكتمال (Completed)
             state.lifecycle_state = AdLifecycleState::Completed;
 
-            // تحديث العدادات والسياسات إذا كان إعلاناً اختيارياً
-            if mode == AdMode::Optional {
+            // حماية العداد: التأكد من عدم احتساب نفس الـ ad_id مرتين
+            let is_new_ad = state.last_completed_ad_id.as_ref() != Some(&ids.0);
+
+            // تحديث العدادات والسياسات إذا كان إعلاناً اختيارياً ولم يتم احتسابه مسبقاً
+            if mode == AdMode::Optional && is_new_ad {
                 state.daily_counter.increment();
                 state.suppression_state.record_rewarded_view();
+                state.last_completed_ad_id = Some(ids.0.clone());
             }
 
             state.frequency_state.record_show(&ids.2);
