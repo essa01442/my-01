@@ -268,12 +268,15 @@ impl RewardedAdsEngine {
             if state.lifecycle_state != AdLifecycleState::Loaded {
                 return Err(EngineError::InvalidState(state.lifecycle_state));
             }
-            state.lifecycle_state = AdLifecycleState::Started;
+
             let ad = state
                 .current_ad
                 .as_ref()
                 .ok_or(EngineError::NoAdAvailable)?;
-            (ad.ad.id.clone(), ad.ad.provider_id.clone())
+
+            let ids = (ad.ad.id.clone(), ad.ad.provider_id.clone());
+            state.lifecycle_state = AdLifecycleState::Started;
+            ids
         };
 
         self.emit_event(EngineEvent::AdEvent(AdEvent::AdStarted {
@@ -305,7 +308,7 @@ impl RewardedAdsEngine {
             state.lifecycle_state = AdLifecycleState::Completed;
             state.daily_counter.increment();
             state.frequency_state.record_show(&ids.2);
-            self.save_state_internal(&state)?;
+            let _ = self.save_state_internal(&state);
             ids
         };
 
@@ -390,6 +393,10 @@ impl RewardedAdsEngine {
 
     pub fn get_current_ad(&self) -> Option<AdDecision> {
         self.state.read().unwrap().current_ad.clone()
+    }
+
+    pub fn get_lifecycle_state(&self) -> AdLifecycleState {
+        self.state.read().unwrap().lifecycle_state
     }
 
     pub fn can_show_ad(&self) -> bool {
