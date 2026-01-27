@@ -4,7 +4,7 @@
  * Licensed under the MIT or Apache-2.0 license.
  */
 use rewarded_ads_engine::{
-    create_test_engine, AdInfo, AgeRating, CountrySource, EngineConfig, EngineMode,
+    create_test_engine, AdInfo, AdMode, AgeRating, CountrySource, EngineConfig, EngineMode,
     InMemoryStorage, RewardedAdsEngine,
 };
 use std::sync::Arc;
@@ -31,7 +31,7 @@ fn test_full_engine_lifecycle() {
     assert!(engine.can_show_ad());
     assert_eq!(engine.daily_count(), 0);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_id, "provider2");
 
     let _ = engine.on_ad_started();
@@ -57,13 +57,15 @@ fn test_daily_limit_enforcement() {
 
     for _ in 0..2 {
         assert!(engine.can_show_ad());
-        let _ = engine.select_ad().unwrap();
+        let _ = engine.select_ad(AdMode::Optional).unwrap();
         let _ = engine.on_ad_started();
         let _ = engine.on_ad_completed();
+        // التجاوز لتتمكن من المشاهدة التالية (لأن المشاهدة الأولى تُفعل الـ suppression)
+        engine.clear_suppression_for_test();
     }
 
     assert!(!engine.can_show_ad());
-    assert!(engine.select_ad().is_err());
+    assert!(engine.select_ad(AdMode::Optional).is_err());
 }
 
 #[test]
@@ -78,11 +80,11 @@ fn test_frequency_capping() {
 
     engine.add_ads(vec![AdInfo::new("test", "mock_ad_1", 30, 5.0)]);
 
-    let _ = engine.select_ad().unwrap();
+    let _ = engine.select_ad(AdMode::Optional).unwrap();
     let _ = engine.on_ad_started();
     let _ = engine.on_ad_completed();
 
-    let result = engine.select_ad();
+    let result = engine.select_ad(AdMode::Optional);
     assert!(result.is_err());
 }
 
@@ -101,7 +103,7 @@ fn test_ecpm_based_selection() {
     ];
     engine.add_ads(ads);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_id, "high");
 }
 
@@ -123,7 +125,7 @@ fn test_age_rating_filter() {
 
     engine.add_ads(vec![mature_ad, safe_ad]);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_ad_id, "mock_ad_1");
 }
 
@@ -143,7 +145,7 @@ fn test_local_vs_global_ads() {
 
     engine.add_ads(vec![local_ad, global_ad]);
 
-    let decision = engine.select_ad().unwrap();
+    let decision = engine.select_ad(AdMode::Optional).unwrap();
     assert_eq!(decision.ad.provider_id, "local");
     assert!(!decision.is_fallback);
 }

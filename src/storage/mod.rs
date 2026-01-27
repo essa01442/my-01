@@ -6,7 +6,7 @@
 //! واجهة التخزين المحلي (Phase 2)
 //! Local storage interface
 
-use crate::types::{CountryResult, DailyCounter, FrequencyState};
+use crate::types::{AdSuppressionState, CountryResult, DailyCounter, FrequencyState};
 
 pub mod sqlite;
 
@@ -20,6 +20,9 @@ pub trait Storage: Send + Sync {
     fn save_country_result(&self, result: &CountryResult) -> Result<(), String>;
     fn load_country_result(&self) -> Result<Option<CountryResult>, String>;
 
+    fn save_suppression_state(&self, state: &AdSuppressionState) -> Result<(), String>;
+    fn load_suppression_state(&self) -> Result<Option<AdSuppressionState>, String>;
+
     fn clear_all(&self) -> Result<(), String>;
 }
 
@@ -29,6 +32,7 @@ pub struct InMemoryStorage {
     daily_counter: std::sync::RwLock<Option<DailyCounter>>,
     frequency_state: std::sync::RwLock<Option<FrequencyState>>,
     country_result: std::sync::RwLock<Option<CountryResult>>,
+    suppression_state: std::sync::RwLock<Option<AdSuppressionState>>,
 }
 
 impl InMemoryStorage {
@@ -59,10 +63,18 @@ impl Storage for InMemoryStorage {
     fn load_country_result(&self) -> Result<Option<CountryResult>, String> {
         Ok(self.country_result.read().unwrap().clone())
     }
+    fn save_suppression_state(&self, state: &AdSuppressionState) -> Result<(), String> {
+        *self.suppression_state.write().unwrap() = Some(state.clone());
+        Ok(())
+    }
+    fn load_suppression_state(&self) -> Result<Option<AdSuppressionState>, String> {
+        Ok(self.suppression_state.read().unwrap().clone())
+    }
     fn clear_all(&self) -> Result<(), String> {
         *self.daily_counter.write().unwrap() = None;
         *self.frequency_state.write().unwrap() = None;
         *self.country_result.write().unwrap() = None;
+        *self.suppression_state.write().unwrap() = None;
         Ok(())
     }
 }
