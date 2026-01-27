@@ -4,7 +4,7 @@
 //! شغّل بـ: cargo run --example basic_usage
 
 use rewarded_ads_engine::{
-    create_engine, AdInfo, AgeRating, EngineConfig, EngineMode, ProviderConfig,
+    AdInfo, AgeRating, EngineConfig, EngineMode,
     RewardedAdsEngine,
 };
 
@@ -113,7 +113,7 @@ fn create_sample_ads() -> Vec<AdInfo> {
         },
         // إعلان عالمي آخر
         {
-            let mut ad = AdInfo::new("applovin", "global_ad_2", 20, 4.50);
+            let ad = AdInfo::new("applovin", "global_ad_2", 20, 4.50);
             ad
         },
     ]

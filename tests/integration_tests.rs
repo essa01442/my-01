@@ -8,7 +8,7 @@ use rewarded_ads_engine::{
 use std::sync::Arc;
 
 fn add_mock_provider(engine: &RewardedAdsEngine, id: &str) {
-    let mut provider = rewarded_ads_engine::providers::mock::MockProvider::new(id).initialized_for_test();
+    let provider = rewarded_ads_engine::providers::mock::MockProvider::new(id).initialized_for_test();
     engine.add_provider(Box::new(provider));
 }
 
