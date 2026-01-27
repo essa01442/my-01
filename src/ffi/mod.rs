@@ -9,7 +9,7 @@
 use crate::engine::{EngineEventListener, RewardedAdsEngine};
 use crate::storage::InMemoryStorage;
 use crate::types::config::EngineConfig;
-use crate::types::EngineEvent;
+use crate::types::{AdErrorCode, EngineEvent, ProviderResult};
 use std::ffi::{c_char, c_int, CString};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -70,6 +70,53 @@ pub extern "C" fn rewarded_ads_select() -> c_int {
         }
     }
     -1
+}
+
+/// إخطار بفشل العرض
+#[no_mangle]
+pub extern "C" fn rewarded_ads_on_failed(code: c_int) {
+    if let Some(engine_arc) = ENGINE.get() {
+        let engine = engine_arc.lock().unwrap();
+        let error_code = match code {
+            1 => AdErrorCode::NoAdAvailable,
+            2 => AdErrorCode::DailyLimitReached,
+            5 => AdErrorCode::ProviderError,
+            _ => AdErrorCode::Unknown,
+        };
+        engine.on_ad_failed(error_code);
+    }
+}
+
+/// الحصول على بيانات الإعلان الأخير المحمل (JSON)
+/// # Safety
+/// يعيد سلسلة نصية يجب تحريرها في جهة C إذا كان ذلك مطلوباً،
+/// لكننا هنا نعيد مؤشراً ثابتاً (static) أو نخصص واحداً.
+/// للتبسيط، سنقوم بتخصيص CString.
+#[no_mangle]
+pub extern "C" fn rewarded_ads_get_last_result() -> *mut c_char {
+    if let Some(engine_arc) = ENGINE.get() {
+        let engine = engine_arc.lock().unwrap();
+        if let Some(ad_decision) = engine.get_current_ad() {
+            let result = ProviderResult::from(ad_decision.ad.clone());
+            if let Ok(json) = serde_json::to_string(&result) {
+                if let Ok(c_str) = CString::new(json) {
+                    return c_str.into_raw();
+                }
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+
+/// تحرير السلسلة النصية المخصصة بواسطة Rust
+/// # Safety
+/// يجب استدعاؤها فقط على مؤشر تم الحصول عليه من rewarded_ads_get_last_result
+#[no_mangle]
+pub unsafe extern "C" fn rewarded_ads_free_string(s: *mut c_char) {
+    if s.is_null() {
+        return;
+    }
+    let _ = CString::from_raw(s);
 }
 
 /// إخطار ببدء العرض

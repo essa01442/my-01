@@ -284,42 +284,56 @@ impl RewardedAdsEngine {
     }
 
     pub fn on_ad_completed(&self) -> Result<(), EngineError> {
-        let mut state = self.state.write().unwrap();
-        if state.lifecycle_state != AdLifecycleState::Started {
-            return Err(EngineError::InvalidState(state.lifecycle_state));
-        }
+        let (ad_id, provider_id, _provider_ad_id) = {
+            let mut state = self.state.write().unwrap();
+            if state.lifecycle_state != AdLifecycleState::Started {
+                return Err(EngineError::InvalidState(state.lifecycle_state));
+            }
 
-        let ad = state
-            .current_ad
-            .as_ref()
-            .ok_or(EngineError::NoAdAvailable)?;
+            let ad = state
+                .current_ad
+                .as_ref()
+                .ok_or(EngineError::NoAdAvailable)?;
 
-        let ad_id = ad.ad.id.clone();
-        let provider_id = ad.ad.provider_id.clone();
-        let provider_ad_id = ad.ad.provider_ad_id.clone();
+            let ids = (
+                ad.ad.id.clone(),
+                ad.ad.provider_id.clone(),
+                ad.ad.provider_ad_id.clone(),
+            );
 
-        state.daily_counter.increment();
-        state.frequency_state.record_show(&provider_ad_id);
+            // 1. الانتقال لحالة الاكتمال
+            state.lifecycle_state = AdLifecycleState::Completed;
+            state.daily_counter.increment();
+            state.frequency_state.record_show(&ids.2);
+            self.save_state_internal(&state)?;
+            ids
+        };
 
-        // 1. Completed
-        state.lifecycle_state = AdLifecycleState::Completed;
-        self.save_state_internal(&state)?;
+        // إعلان حدث الاكتمال
         self.emit_event(EngineEvent::AdEvent(AdEvent::AdCompleted {
             ad_id: ad_id.clone(),
             provider_id: provider_id.clone(),
         }));
 
-        // 2. RewardGranted
-        state.lifecycle_state = AdLifecycleState::RewardGranted;
+        // 2. منح المكافأة (يتم آلياً بعد التأكد من الاكتمال)
+        {
+            let mut state = self.state.write().unwrap();
+            state.lifecycle_state = AdLifecycleState::RewardGranted;
+            drop(state);
+        }
+
         self.emit_event(EngineEvent::AdEvent(AdEvent::RewardGranted {
             ad_id: ad_id.clone(),
             provider_id: provider_id.clone(),
         }));
 
-        // 3. Idle
-        state.lifecycle_state = AdLifecycleState::Idle;
-        state.current_ad = None;
-        self.save_state_internal(&state)?;
+        // 3. العودة لحالة الانتظار
+        {
+            let mut state = self.state.write().unwrap();
+            state.lifecycle_state = AdLifecycleState::Idle;
+            state.current_ad = None;
+            self.save_state_internal(&state)?;
+        }
 
         Ok(())
     }
@@ -327,6 +341,12 @@ impl RewardedAdsEngine {
     pub fn on_ad_failed(&self, reason: AdErrorCode) {
         let (ad_id, provider_id) = {
             let mut state = self.state.write().unwrap();
+
+            // التحقق من الحالات التي يمكن فيها الفشل (ليس في Idle)
+            if state.lifecycle_state == AdLifecycleState::Idle {
+                return;
+            }
+
             let ad = state.current_ad.as_ref();
             let ids = ad
                 .map(|a| (Some(a.ad.id.clone()), Some(a.ad.provider_id.clone())))
@@ -342,6 +362,7 @@ impl RewardedAdsEngine {
             reason,
         }));
 
+        // العودة لـ Idle بعد الفشل
         {
             let mut state = self.state.write().unwrap();
             state.lifecycle_state = AdLifecycleState::Idle;
@@ -365,6 +386,10 @@ impl RewardedAdsEngine {
 
     pub fn daily_count(&self) -> u32 {
         self.state.read().unwrap().daily_counter.count
+    }
+
+    pub fn get_current_ad(&self) -> Option<AdDecision> {
+        self.state.read().unwrap().current_ad.clone()
     }
 
     pub fn can_show_ad(&self) -> bool {
