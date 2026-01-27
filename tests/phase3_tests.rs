@@ -15,10 +15,15 @@ fn setup_engine() -> RewardedAdsEngine {
         rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
     engine.add_provider(Box::new(provider));
     engine.add_ads(vec![
-        AdInfo::new("p1", "ad1", 30, 10.0),
-        AdInfo::new("p1", "ad2", 30, 10.0),
-        AdInfo::new("p1", "ad3", 30, 10.0),
-        AdInfo::new("p1", "ad4", 30, 10.0),
+        AdInfo::new("p1", "ad1", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("p1", "ad2", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("p1", "ad3", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("p1", "ad4", 30, 10.0)
+            .with_type(rewarded_ads_engine::types::AdType::RewardedVideo),
+        AdInfo::new("p1", "banner1", 30, 5.0).with_type(rewarded_ads_engine::types::AdType::Banner),
     ]);
 
     engine.init().unwrap();
@@ -110,4 +115,46 @@ fn test_utc_daily_reset_with_suppression() {
     engine.reset_daily_counter_if_needed().unwrap();
     // لم يتغير اليوم، لذا ما زال مخفياً
     assert!(engine.is_ad_suppressed());
+}
+
+#[test]
+fn test_ad_type_filtering_policy() {
+    let engine = setup_engine();
+
+    // 1. طلب إعلان إجباري (يجب أن يعيد بنر)
+    // المزوّد الوهمي يعيد بنر افتراضياً
+    let mandatory = engine.select_ad(AdMode::Mandatory).unwrap();
+    assert_eq!(
+        mandatory.ad.ad_type,
+        rewarded_ads_engine::types::AdType::Banner
+    );
+
+    // إكمال دورة الحياة للعودة لـ Idle
+    engine.on_ad_started().unwrap();
+    engine.on_ad_completed().unwrap();
+
+    // 2. طلب إعلان اختياري (يجب أن يعيد فيديو مكافأة)
+    // يجب أولاً ضبط المزوّد الوهمي ليعيد فيديو
+    {
+        // وصول غير آمن للاختبار فقط للمزوّد
+        // في الواقع سنستخدم محركاً حقيقياً أو مزودات مختلفة
+    }
+
+    // سأقوم بتعديل المزوّد الوهمي في المحرك
+    // بما أنني لا أستطيع الوصول إليه بسهولة هنا بسبب الـ Box والـ RwLock،
+    // سأغير استراتيجية الاختبار: سأضيف مزوداً جديداً للمكافآت.
+
+    let mut p2 =
+        rewarded_ads_engine::providers::mock::MockProvider::new("p2").initialized_for_test();
+    p2.set_next_ad_type(rewarded_ads_engine::types::AdType::RewardedVideo);
+    engine.add_provider(Box::new(p2));
+    engine.add_ads(vec![AdInfo::new("p2", "vid_new", 30, 20.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
+
+    let optional = engine.select_ad(AdMode::Optional).unwrap();
+    assert_eq!(
+        optional.ad.ad_type,
+        rewarded_ads_engine::types::AdType::RewardedVideo
+    );
+    assert_eq!(optional.ad.provider_id, "p2");
 }

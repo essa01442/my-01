@@ -66,6 +66,21 @@ pub extern "C" fn rewarded_ads_select() -> c_int {
     rewarded_ads_select_with_mode(1)
 }
 
+/// هل يمكن عرض إعلان حالياً؟ (0=إجباري، 1=اختياري)
+#[no_mangle]
+pub extern "C" fn rewarded_ads_can_show(mode: c_int) -> bool {
+    if let Some(engine_arc) = ENGINE.get() {
+        let engine = engine_arc.lock().unwrap();
+        let ad_mode = if mode == 0 {
+            AdMode::Mandatory
+        } else {
+            AdMode::Optional
+        };
+        return engine.can_show_ad(ad_mode);
+    }
+    false
+}
+
 /// طلب إعلان بنمط معين (0=إجباري، 1=اختياري)
 #[no_mangle]
 pub extern "C" fn rewarded_ads_select_with_mode(mode: c_int) -> c_int {

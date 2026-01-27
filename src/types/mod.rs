@@ -42,6 +42,17 @@ pub enum AgeRating {
     Age18Plus,
 }
 
+/// نوع الإعلان
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AdType {
+    /// بنر (للمحتوى الإجباري)
+    #[default]
+    Banner,
+    /// فيديو مكافأة (للمحتوى الاختياري)
+    RewardedVideo,
+}
+
 /// معلومات الإعلان
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdInfo {
@@ -51,6 +62,8 @@ pub struct AdInfo {
     pub provider_id: String,
     /// معرف الإعلان لدى المزود (Placement ID)
     pub provider_ad_id: String,
+    /// نوع الإعلان
+    pub ad_type: AdType,
     /// مدة الإعلان بالثواني
     pub duration_seconds: u32,
     /// قيمة eCPM التقديرية
@@ -77,6 +90,7 @@ impl AdInfo {
             id: Uuid::new_v4().to_string(),
             provider_id: provider_id.into(),
             provider_ad_id: provider_ad_id.into(),
+            ad_type: AdType::default(),
             duration_seconds,
             ecpm,
             age_rating: AgeRating::default(),
@@ -84,6 +98,11 @@ impl AdInfo {
             metadata: HashMap::new(),
             expires_at: None,
         }
+    }
+
+    pub fn with_type(mut self, ad_type: AdType) -> Self {
+        self.ad_type = ad_type;
+        self
     }
 
     pub fn is_global(&self) -> bool {
@@ -122,6 +141,7 @@ pub struct ProviderResult {
     pub provider_id: String,
     pub ad_id: String,
     pub provider_ad_id: String,
+    pub ad_type: AdType,
     pub ecpm: f32,
     pub metadata: HashMap<String, String>,
 }
@@ -132,6 +152,7 @@ impl From<AdInfo> for ProviderResult {
             provider_id: ad.provider_id,
             ad_id: ad.id,
             provider_ad_id: ad.provider_ad_id,
+            ad_type: ad.ad_type,
             ecpm: ad.ecpm,
             metadata: ad.metadata,
         }

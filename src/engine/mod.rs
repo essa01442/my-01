@@ -13,8 +13,8 @@ use crate::providers::{AdProvider, ProviderError, ProviderManager};
 use crate::storage::Storage;
 use crate::types::config::EngineConfig;
 use crate::types::{
-    AdDecision, AdErrorCode, AdEvent, AdLifecycleState, AdMode, AdSuppressionState, CountryResult,
-    DailyCounter, EngineEvent, EngineMode, FrequencyState,
+    AdDecision, AdErrorCode, AdEvent, AdInfo, AdLifecycleState, AdMode, AdSuppressionState, AdType,
+    CountryResult, DailyCounter, EngineEvent, EngineMode, FrequencyState,
 };
 use selector::{AdCatalog, AdSelector};
 use std::sync::{Arc, RwLock};
@@ -214,8 +214,17 @@ impl RewardedAdsEngine {
 
         let candidates = selector.get_candidates();
 
+        // تصفية المرشحين بناءً على سياسة Phase 3
+        let filtered_candidates: Vec<(AdInfo, bool)> = candidates
+            .into_iter()
+            .filter(|(ad, _)| match mode {
+                AdMode::Mandatory => ad.ad_type == AdType::Banner,
+                AdMode::Optional => ad.ad_type == AdType::RewardedVideo,
+            })
+            .collect();
+
         // تجربة المرشحين حتى نجد إعلاناً يمكن تحميله بنجاح
-        for (ad, is_local) in candidates {
+        for (ad, is_local) in filtered_candidates {
             let mut providers = self.providers.write().unwrap();
             if let Some(provider) = providers.get_provider_mut(&ad.provider_id) {
                 // شرط قاطع 1: المزوّد يجب أن يكون متاحاً
@@ -433,20 +442,20 @@ impl RewardedAdsEngine {
         self.state.read().unwrap().lifecycle_state
     }
 
-    pub fn can_show_ad(&self) -> bool {
+    pub fn can_show_ad(&self, mode: AdMode) -> bool {
         if !self.initialized || self.config.mode == EngineMode::Disabled {
             return false;
         }
 
         let state = self.state.read().unwrap();
 
-        // في Phase 3، العرض يعتمد على الإخفاء
+        // في Phase 3، العرض يعتمد على الإخفاء (يطبق على النوعين)
         if state.suppression_state.is_suppressed() {
             return false;
         }
 
-        // الحد اليومي ينطبق على الإعلانات المكافأة
-        if state.daily_counter.is_at_limit(self.config.max_daily_ads) {
+        // الحد اليومي ينطبق فقط على الإعلانات الاختيارية (Rewarded)
+        if mode == AdMode::Optional && state.daily_counter.is_at_limit(self.config.max_daily_ads) {
             return false;
         }
 

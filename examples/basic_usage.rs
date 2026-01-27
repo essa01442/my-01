@@ -34,9 +34,10 @@ fn main() {
 
     engine.init().unwrap();
 
-    engine.add_ads(vec![AdInfo::new("p1", "ad_1", 30, 10.0)]);
+    engine.add_ads(vec![AdInfo::new("p1", "ad_1", 30, 10.0)
+        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
 
-    if engine.can_show_ad() {
+    if engine.can_show_ad(AdMode::Optional) {
         if let Ok(decision) = engine.select_ad(AdMode::Optional) {
             println!("🎯 تم اختيار إعلان: {}", decision.ad.id);
             let _ = engine.on_ad_started();
