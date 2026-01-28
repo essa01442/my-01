@@ -3,17 +3,17 @@
  * Copyright (c) 2024 Rewarded Ads Engine Team
  * Licensed under the MIT or Apache-2.0 license.
  */
-//! واجهة FFI الأساسية (Phase 2)
-//! Minimal FFI interface
+//! واجهة FFI الرسمية (C ABI)
+//! Official FFI interface for C-compatible platforms
 
-use crate::engine::{EngineEventListener, RewardedAdsEngine};
-use crate::storage::InMemoryStorage;
-use crate::types::config::EngineConfig;
-use crate::types::{AdErrorCode, AdMode, EngineEvent, ProviderResult};
+use crate::engine::EngineEventListener;
+use crate::{
+    AdEngine, AdErrorCode, AdMode, EngineConfig, EngineEvent, InMemoryStorage,
+};
 use std::ffi::{c_char, c_int, CString};
 use std::sync::{Arc, Mutex, OnceLock};
 
-static ENGINE: OnceLock<Arc<Mutex<RewardedAdsEngine>>> = OnceLock::new();
+static ENGINE: OnceLock<Arc<Mutex<AdEngine>>> = OnceLock::new();
 
 /// نوع وظيفة الـ Callback للأحداث (C-compatible)
 pub type FfiEventCallback = unsafe extern "C" fn(event_json: *const c_char);
@@ -34,12 +34,12 @@ impl EngineEventListener for FfiEventListener {
     }
 }
 
-/// تهيئة المحرك بالحد الأدنى
+/// تهيئة المحرك بوضع افتراضي بسيط
 #[no_mangle]
 pub extern "C" fn rewarded_ads_init_minimal() -> c_int {
     let config = EngineConfig::default();
     let storage = Arc::new(InMemoryStorage::new());
-    let mut engine = RewardedAdsEngine::new(config, storage);
+    let mut engine = AdEngine::new(config, storage);
 
     if engine.init().is_err() {
         return -1;
@@ -76,7 +76,7 @@ pub extern "C" fn rewarded_ads_can_show(mode: c_int) -> bool {
         } else {
             AdMode::Optional
         };
-        return engine.can_show_ad(ad_mode);
+        return engine.can_show(ad_mode);
     }
     false
 }
@@ -103,7 +103,7 @@ pub extern "C" fn rewarded_ads_select_with_mode(mode: c_int) -> c_int {
 pub extern "C" fn rewarded_ads_is_suppressed() -> bool {
     ENGINE
         .get()
-        .map(|e| e.lock().unwrap().is_ad_suppressed())
+        .map(|e| e.lock().unwrap().is_suppressed())
         .unwrap_or(false)
 }
 
@@ -135,7 +135,7 @@ pub extern "C" fn rewarded_ads_suppression_remaining_seconds() -> c_int {
 pub extern "C" fn rewarded_ads_get_state() -> *mut c_char {
     if let Some(engine_arc) = ENGINE.get() {
         let engine = engine_arc.lock().unwrap();
-        let state = engine.get_lifecycle_state();
+        let state = engine.get_state();
         if let Ok(json) = serde_json::to_string(&state) {
             if let Ok(c_str) = CString::new(json) {
                 return c_str.into_raw();
@@ -169,8 +169,7 @@ pub extern "C" fn rewarded_ads_on_failed(code: c_int) {
 pub extern "C" fn rewarded_ads_get_last_result() -> *mut c_char {
     if let Some(engine_arc) = ENGINE.get() {
         let engine = engine_arc.lock().unwrap();
-        if let Some(ad_decision) = engine.get_current_ad() {
-            let result = ProviderResult::from(ad_decision.ad.clone());
+        if let Some(result) = engine.get_current_ad_result() {
             if let Ok(json) = serde_json::to_string(&result) {
                 if let Ok(c_str) = CString::new(json) {
                     return c_str.into_raw();
@@ -183,7 +182,7 @@ pub extern "C" fn rewarded_ads_get_last_result() -> *mut c_char {
 
 /// تحرير السلسلة النصية المخصصة بواسطة Rust
 /// # Safety
-/// يجب استدعاؤها فقط على مؤشر تم الحصول عليه من rewarded_ads_get_last_result
+/// يجب استدعاؤها فقط على مؤشر تم الحصول عليه من rewarded_ads_get_last_result أو rewarded_ads_get_state
 #[no_mangle]
 pub unsafe extern "C" fn rewarded_ads_free_string(s: *mut c_char) {
     if s.is_null() {

@@ -3,8 +3,18 @@
  * Copyright (c) 2024 Rewarded Ads Engine Team
  * Licensed under the MIT or Apache-2.0 license.
  */
-//! محرك إعلانات الفيديو المكافأة (Phase 2 Clean)
-//! Rewarded Video Ads Engine
+
+//! # Rewarded Ads Engine SDK
+//!
+//! محرك متطور لإدارة الإعلانات المجزية (Rewarded Ads) والبانرات الإجبارية.
+//! يوفر تحكماً كاملاً في سياسات العرض، وتكرار الظهور، ومنع استغلال المكافآت.
+//!
+//! ## الميزات الرئيسية:
+//! - إدارة سياسات العرض (إجباري vs اختياري).
+//! - نظام إخفاء ذكي (Suppression) لمنع إزعاج المستخدم.
+//! - حماية ضد تكرار منح المكافآت.
+//! - دعم تعدد المزودين (AdMob, AppLovin, Unity Ads).
+//! - واجهة برمجة تطبيقات (FFI) تدعم Android, iOS, و Flutter.
 
 pub mod country;
 pub mod engine;
@@ -13,21 +23,11 @@ pub mod providers;
 pub mod storage;
 pub mod types;
 
-pub use country::{CountryDataSource, CountryDetector};
-pub use engine::{EngineError, EngineEventListener, RewardedAdsEngine};
+// إعادة تصدير الأنواع العامة للواجهة البرمجية
+pub use engine::AdEngine;
+pub use storage::InMemoryStorage;
+pub use types::config::{EngineConfig, ProviderConfig};
+pub use types::{AdErrorCode, AdInfo, AdMode, AdType, EngineEvent, EngineMode, ProviderResult};
 
-/// إنشاء محرك اختبار بسرعة
-pub fn create_test_engine() -> RewardedAdsEngine {
-    let config = EngineConfig::test_config();
-    let storage = std::sync::Arc::new(InMemoryStorage::new());
-    RewardedAdsEngine::new(config, storage)
-}
-pub const VERSION: &str = "2.0.0";
-
-pub use country::MockCountryDataSource;
-pub use storage::{sqlite::SqliteStorage, InMemoryStorage, Storage};
-pub use types::config::EngineConfig;
-pub use types::{
-    AdDecision, AdErrorCode, AdEvent, AdInfo, AdLifecycleState, AdMode, AgeRating, CountryResult,
-    CountrySource, EngineEvent, EngineMode,
-};
+/// إصدار المحرك الحالي
+pub const VERSION: &str = "1.0.0";

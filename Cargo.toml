@@ -1,6 +1,6 @@
 [package]
 name = "rewarded_ads_engine"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 authors = ["Rewarded Ads Engine Team"]
 description = "محرك إدارة إعلانات الفيديو المكافأة - Rewarded Video Ads Management Engine"
@@ -61,7 +61,6 @@ base64 = "0.22"
 [dev-dependencies]
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros"] }
 tempfile = "3.0"
-futures = "0.3"
 
 [profile.release]
 opt-level = 3

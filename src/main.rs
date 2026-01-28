@@ -1,7 +1,8 @@
 //! أداة سطر الأوامر للاختبار
 //! CLI tool for testing
 
-use rewarded_ads_engine::{create_test_engine, AdInfo, AdMode, VERSION};
+use rewarded_ads_engine::{AdEngine, AdInfo, AdMode, AdType, EngineConfig, InMemoryStorage, VERSION, providers::mock::MockProvider};
+use std::sync::Arc;
 
 fn main() {
     println!("===========================================");
@@ -14,7 +15,22 @@ fn main() {
 
     // إنشاء محرك اختباري
     println!("[*] إنشاء المحرك في وضع الاختبار...");
-    let mut engine = create_test_engine();
+    let storage = Arc::new(InMemoryStorage::new());
+    let config = EngineConfig::test_config();
+    let mut engine = AdEngine::new(config, storage);
+
+    // إضافة مزودين وهميين (Mocks)
+    let mut admob_mock = MockProvider::new("admob");
+    admob_mock.set_next_ad_type(AdType::RewardedVideo);
+    engine.add_provider(Box::new(admob_mock.initialized_for_test()));
+
+    let mut unity_mock = MockProvider::new("unity");
+    unity_mock.set_next_ad_type(AdType::RewardedVideo);
+    engine.add_provider(Box::new(unity_mock.initialized_for_test()));
+
+    let mut applovin_mock = MockProvider::new("applovin");
+    applovin_mock.set_next_ad_type(AdType::RewardedVideo);
+    engine.add_provider(Box::new(applovin_mock.initialized_for_test()));
 
     // التهيئة
     if let Err(e) = engine.init() {
@@ -54,7 +70,7 @@ fn main() {
         );
         println!("  المتبقي: {}", engine.remaining_ads_today());
 
-        if !engine.can_show_ad(AdMode::Optional) {
+        if !engine.can_show(AdMode::Optional) {
             println!("  [!] لا يمكن عرض المزيد من الإعلانات الاختيارية\n");
             break;
         }
@@ -62,10 +78,10 @@ fn main() {
         match engine.select_ad(AdMode::Optional) {
             Ok(decision) => {
                 println!("  [✓] تم اختيار إعلان:");
-                println!("      - المعرف: {}", decision.ad.provider_ad_id);
+                println!("      - المعرف: {}", decision.ad.id);
                 println!("      - المزود: {}", decision.ad.provider_id);
                 println!("      - eCPM: ${:.2}", decision.ad.ecpm);
-                println!("      - المدة: {} ثانية", decision.ad.duration_seconds);
+                println!("      - النوع: {:?}", decision.ad.ad_type);
                 println!(
                     "      - احتياطي: {}",
                     if decision.is_fallback {
@@ -77,11 +93,11 @@ fn main() {
                 println!("      - السبب: {:?}", decision.reason);
 
                 // محاكاة العرض
-                engine.on_ad_started();
+                let _ = engine.on_ad_started();
                 println!("  [>] بدء العرض...");
 
                 // محاكاة الاكتمال
-                engine.on_ad_completed();
+                let _ = engine.on_ad_completed();
                 println!("  [✓] اكتمل العرض\n");
             }
             Err(e) => {
@@ -101,29 +117,25 @@ fn main() {
 fn create_test_ads() -> Vec<AdInfo> {
     vec![
         {
-            let mut ad = AdInfo::new("admob", "test_ad_1", 30, 5.50);
+            let mut ad = AdInfo::new("admob", "test_ad_1", 30, 5.50).with_type(AdType::RewardedVideo);
             ad.target_countries = vec!["SA".to_string(), "AE".to_string()];
             ad
         },
         {
-            let mut ad = AdInfo::new("admob", "test_ad_2", 15, 3.20);
+            let mut ad = AdInfo::new("admob", "test_ad_2", 15, 3.20).with_type(AdType::RewardedVideo);
             ad.target_countries = vec!["EG".to_string(), "JO".to_string()];
             ad
         },
         {
-            let mut ad = AdInfo::new("unity", "test_ad_3", 30, 4.80);
-            // عالمي - بدون دول محددة
-            ad
+            AdInfo::new("unity", "test_ad_3", 30, 4.80).with_type(AdType::RewardedVideo)
         },
         {
-            let mut ad = AdInfo::new("applovin", "test_ad_4", 45, 6.00);
+            let mut ad = AdInfo::new("applovin", "test_ad_4", 45, 6.00).with_type(AdType::RewardedVideo);
             ad.target_countries = vec!["US".to_string(), "UK".to_string()];
             ad
         },
         {
-            let mut ad = AdInfo::new("admob", "test_ad_5", 20, 2.50);
-            // عالمي
-            ad
+            AdInfo::new("admob", "test_ad_5", 20, 2.50).with_type(AdType::RewardedVideo)
         },
     ]
 }

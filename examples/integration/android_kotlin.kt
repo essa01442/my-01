@@ -1,39 +1,86 @@
-// مثال دمج في Android باستخدام JNA أو JNI (مبسط)
-// Android Integration Example (Conceptual)
+/**
+ * مثال دمج محرك الإعلانات في Android باستخدام Kotlin و JNA/JNI
+ * Ad Engine Integration Example for Android (Kotlin)
+ *
+ * الإصدار: v1.0.0
+ * الترخيص: خاص (Commercial)
+ */
 
-/*
-class RewardedAdsSDK(context: Context) {
-    // تحميل المكتبة
-    init {
-        System.loadLibrary("rewarded_ads_engine")
+import android.content.Context
+import android.util.Log
+
+class AdEngineSDK(private val context: Context) {
+
+    companion object {
+        private const val TAG = "AdEngineSDK"
+
+        // تحميل المكتبة (rewarded_ads_engine.so)
+        init {
+            System.loadLibrary("rewarded_ads_engine")
+        }
     }
 
-    // تعريف الواجهات الخارجية (Native)
-    external fun rewarded_ads_init_minimal(): Int
-    external fun rewarded_ads_select(): Int
-    external fun rewarded_ads_on_started(): Int
-    external fun rewarded_ads_on_completed(): Int
+    // تعريف الواجهات الأصلية (Native APIs)
+    private external fun rewarded_ads_init_minimal(): Int
+    private external fun rewarded_ads_select_with_mode(mode: Int): Int
+    private external fun rewarded_ads_get_last_result(): String?
+    private external fun rewarded_ads_free_string(ptr: String) // ملاحظة: في JNI يتم التعامل مع السلاسل بشكل مختلف
+    private external fun rewarded_ads_on_started(): Int
+    private external fun rewarded_ads_on_completed(): Int
+    private external fun rewarded_ads_on_failed(code: Int)
+    private external fun rewarded_ads_can_show(mode: Int): Boolean
 
-    // واجهة الحدث (Callback)
-    interface AdCallback {
-        fun onEvent(json: String)
+    /**
+     * تهيئة المحرك عند تشغيل التطبيق
+     */
+    fun initialize() {
+        val result = rewarded_ads_init_minimal()
+        if (result == 0) {
+            Log.i(TAG, "Ad Engine initialized successfully")
+        } else {
+            Log.e(TAG, "Failed to initialize Ad Engine")
+        }
     }
 
-    fun init() {
-        rewarded_ads_init_minimal()
-        // تعيين الـ callback يتم عادة عبر JNI_OnLoad أو وظيفة مخصصة
-    }
+    /**
+     * طلب عرض إعلان مكافأة (Optional)
+     */
+    fun showRewardedVideo() {
+        // 1. التحقق من إمكانية العرض (حالة الإخفاء أو الحدود اليومية)
+        if (!rewarded_ads_can_show(1)) {
+            Log.w(TAG, "Rewarded ad is suppressed or limit reached")
+            return
+        }
 
-    fun showAd() {
-        if (rewarded_ads_select() == 0) {
-            // المحرك اختار إعلان، الآن استخدم بياناته للعرض عبر AdMob SDK مثلاً
-            val lastResultJson = rewarded_ads_get_last_result()
-            // ... Parse JSON and show via Platform SDK ...
+        // 2. طلب إعلان
+        if (rewarded_ads_select_with_mode(1) == 0) {
+            val adJson = rewarded_ads_get_last_result()
+            Log.d(TAG, "Ad Selected: $adJson")
 
+            // 3. إبلاغ المحرك ببدء العرض
             rewarded_ads_on_started()
-            // عند اكتمال الفيديو:
-            // rewarded_ads_on_completed()
+
+            // 4. عرض الإعلان عبر SDK المنصة (AdMob مثلاً)
+            // PlatformAds.show(adJson, onComplete = {
+            //    rewarded_ads_on_completed()
+            // }, onError = {
+            //    rewarded_ads_on_failed(5)
+            // })
+        } else {
+            Log.i(TAG, "No ad available at the moment")
+        }
+    }
+
+    /**
+     * طلب عرض بنر إجباري (Mandatory)
+     */
+    fun showMandatoryBanner() {
+        if (rewarded_ads_can_show(0)) {
+            if (rewarded_ads_select_with_mode(0) == 0) {
+                val bannerJson = rewarded_ads_get_last_result()
+                // عرض البنر في الواجهة...
+                rewarded_ads_on_started()
+            }
         }
     }
 }
-*/
