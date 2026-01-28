@@ -1,47 +1,48 @@
-/*
- * Rewarded Video Ads Engine
- * Copyright (c) 2024 Rewarded Ads Engine Team
- * Licensed under the MIT or Apache-2.0 license.
- */
-use rewarded_ads_engine::{
-    AdEvent, AdInfo, AdMode, EngineConfig, EngineEvent, EngineEventListener, InMemoryStorage,
-    RewardedAdsEngine,
-};
+use rewarded_ads_engine::{AdEngine, AdMode, EngineConfig, InMemoryStorage, AdInfo, AdType, providers::mock::MockProvider};
 use std::sync::Arc;
 
-struct MyListener;
-impl EngineEventListener for MyListener {
-    fn on_event(&self, event: EngineEvent) {
-        match event {
-            EngineEvent::AdEvent(AdEvent::RewardGranted { ad_id, .. }) => {
-                println!("💰 تم منح المكافأة للإعلان: {}", ad_id);
-            }
-            _ => {}
-        }
-    }
-}
-
 fn main() {
-    let config = EngineConfig::test_config();
+    // 1. Setup
     let storage = Arc::new(InMemoryStorage::new());
-    let mut engine = RewardedAdsEngine::new(config, storage);
+    let config = EngineConfig::test_config();
+    let mut engine = AdEngine::new(config, storage);
 
-    engine.set_event_listener(Arc::new(MyListener));
+    // 2. Add some mock providers and ads (In a real app, this comes from config)
+    let mut admob_mock = MockProvider::new("admob");
+    admob_mock.set_next_ad_type(AdType::RewardedVideo);
+    engine.add_provider(Box::new(admob_mock.initialized_for_test()));
 
-    let provider =
-        rewarded_ads_engine::providers::mock::MockProvider::new("p1").initialized_for_test();
-    engine.add_provider(Box::new(provider));
+    engine.add_ads(vec![
+        AdInfo::new("admob", "unit_admob", 30, 15.0).with_type(AdType::RewardedVideo),
+    ]);
 
-    engine.init().unwrap();
+    // 3. Initialize
+    engine.init().expect("Failed to initialize engine");
 
-    engine.add_ads(vec![AdInfo::new("p1", "ad_1", 30, 10.0)
-        .with_type(rewarded_ads_engine::types::AdType::RewardedVideo)]);
+    println!("Engine initialized.");
 
-    if engine.can_show_ad(AdMode::Optional) {
-        if let Ok(decision) = engine.select_ad(AdMode::Optional) {
-            println!("🎯 تم اختيار إعلان: {}", decision.ad.id);
-            let _ = engine.on_ad_started();
-            let _ = engine.on_ad_completed();
+    // 4. Check if we can show an optional ad
+    if engine.can_show(AdMode::Optional) {
+        println!("Optional ad is available.");
+
+        // 5. Select an ad
+        match engine.select_ad(AdMode::Optional) {
+            Ok(_) => {
+                let ad = engine.get_current_ad_result().unwrap();
+                println!("Selected Ad from {}: {}", ad.provider_id, ad.ad_id);
+
+                // 6. Simulate lifecycle
+                engine.on_ad_started().unwrap();
+                println!("Ad started...");
+
+                engine.on_ad_completed().unwrap();
+                println!("Ad completed! Reward granted.");
+            }
+            Err(e) => println!("Failed to select ad: {:?}", e),
         }
+    } else {
+        println!("Ad is suppressed. Remaining: {:?}", engine.suppression_remaining());
     }
+
+    println!("Daily rewarded count: {}", engine.daily_rewarded_count());
 }

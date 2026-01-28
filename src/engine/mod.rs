@@ -3,7 +3,7 @@
  * Copyright (c) 2024 Rewarded Ads Engine Team
  * Licensed under the MIT or Apache-2.0 license.
  */
-//! المحرك الرئيسي (Phase 2)
+//! المحرك الرئيسي (Rewarded Ads Engine SDK)
 //! Main engine implementation
 
 pub mod selector;
@@ -14,7 +14,7 @@ use crate::storage::Storage;
 use crate::types::config::EngineConfig;
 use crate::types::{
     AdDecision, AdErrorCode, AdEvent, AdInfo, AdLifecycleState, AdMode, AdSuppressionState, AdType,
-    CountryResult, DailyCounter, EngineEvent, EngineMode, FrequencyState,
+    CountryResult, DailyCounter, EngineEvent, EngineMode, FrequencyState, ProviderResult,
 };
 use selector::{AdCatalog, AdSelector};
 use std::sync::{Arc, RwLock};
@@ -51,7 +51,7 @@ struct EngineInternalState {
     last_completed_ad_id: Option<String>,
 }
 
-pub struct RewardedAdsEngine {
+pub struct AdEngine {
     config: EngineConfig,
     state: RwLock<EngineInternalState>,
     storage: Arc<dyn Storage>,
@@ -62,7 +62,8 @@ pub struct RewardedAdsEngine {
     initialized: bool,
 }
 
-impl RewardedAdsEngine {
+impl AdEngine {
+    /// إنشاء مثيل جديد من المحرك
     pub fn new(config: EngineConfig, storage: Arc<dyn Storage>) -> Self {
         Self {
             config,
@@ -85,28 +86,35 @@ impl RewardedAdsEngine {
         }
     }
 
-    pub fn set_event_listener(&mut self, listener: Arc<dyn EngineEventListener>) {
-        self.event_listener = Some(listener);
-    }
-
-    pub fn set_country_source(&mut self, source: Box<dyn CountryDataSource>) {
-        self.country_source = Some(Arc::from(source));
-    }
-
+    /// تهيئة المحرك وتحميل الحالة المحفوظة
     pub fn init(&mut self) -> Result<(), EngineError> {
         if self.config.mode == EngineMode::Disabled {
             return Ok(());
         }
 
-        // تحميل الحالة من التخزين
         self.load_state()?;
-
-        // التحقق من اليوم الجديد
         self.reset_daily_counter_if_needed()?;
 
         self.initialized = true;
         Ok(())
     }
+
+    /// تعيين مستمع للأحداث
+    pub fn set_event_listener(&mut self, listener: Arc<dyn EngineEventListener>) {
+        self.event_listener = Some(listener);
+    }
+
+    /// إضافة مزود إعلانات
+    pub fn add_provider(&self, provider: Box<dyn AdProvider>) {
+        self.providers.write().unwrap().add_provider(provider);
+    }
+
+    /// إضافة مجموعة من الإعلانات للكتالوج
+    pub fn add_ads(&self, ads: Vec<AdInfo>) {
+        self.catalog.write().unwrap().add_all(ads);
+    }
+
+    // --- Internal State Management ---
 
     fn load_state(&self) -> Result<(), EngineError> {
         let mut state = self.state.write().unwrap();
@@ -142,7 +150,7 @@ impl RewardedAdsEngine {
         Ok(())
     }
 
-    pub fn reset_daily_counter_if_needed(&self) -> Result<(), EngineError> {
+    fn reset_daily_counter_if_needed(&self) -> Result<(), EngineError> {
         let mut state = self.state.write().unwrap();
         if state.daily_counter.reset_if_new_day() {
             state.suppression_state.reset();
@@ -153,7 +161,13 @@ impl RewardedAdsEngine {
         Ok(())
     }
 
-    /// تحديد الدولة
+    // --- Logic & Control ---
+
+    pub fn set_country_source(&mut self, source: Box<dyn CountryDataSource>) {
+        self.country_source = Some(Arc::from(source));
+    }
+
+    /// تحديد الدولة الحالية
     pub fn detect_country(&self) -> CountryResult {
         {
             let state = self.state.read().unwrap();
@@ -174,7 +188,7 @@ impl RewardedAdsEngine {
         result
     }
 
-    /// اختيار إعلان (حتمي - Phase 3)
+    /// اختيار إعلان بنمط معين (حتمي)
     /// لا يتم إرجاع أي قرار إلا بعد التأكد من توفر المزوّد ونجاح عملية التحميل فعلياً.
     pub fn select_ad(&self, mode: AdMode) -> Result<AdDecision, EngineError> {
         if !self.initialized {
@@ -197,7 +211,7 @@ impl RewardedAdsEngine {
             return Err(EngineError::NoAdAvailable);
         }
 
-        // التحقق من الحد اليومي (Phase 2 - ينطبق على الإعلانات الاختيارية حسب سياسة المحرك)
+        // التحقق من الحد اليومي
         if mode == AdMode::Optional && state.daily_counter.is_at_limit(self.config.max_daily_ads) {
             return Err(EngineError::DailyLimitReached);
         }
@@ -230,12 +244,10 @@ impl RewardedAdsEngine {
         for (ad, is_local) in filtered_candidates {
             let mut providers = self.providers.write().unwrap();
             if let Some(provider) = providers.get_provider_mut(&ad.provider_id) {
-                // شرط قاطع 1: المزوّد يجب أن يكون متاحاً
                 if !provider.is_available() {
                     continue;
                 }
 
-                // شرط قاطع 2: نجاح عملية التحميل (Deterministic Binding)
                 let load_result = self.block_on_load(provider);
 
                 if let Ok(loaded_ad) = load_result {
@@ -273,7 +285,7 @@ impl RewardedAdsEngine {
     fn block_on_load(
         &self,
         provider: &mut Box<dyn AdProvider>,
-    ) -> Result<crate::types::AdInfo, ProviderError> {
+    ) -> Result<AdInfo, ProviderError> {
         #[cfg(feature = "tokio")]
         {
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
@@ -288,15 +300,14 @@ impl RewardedAdsEngine {
         }
         #[cfg(not(feature = "tokio"))]
         {
-            // للاختبار بدون tokio (Mock)
             futures::executor::block_on(provider.load())
         }
     }
 
+    /// إبلاغ المحرك ببدء عرض الإعلان
     pub fn on_ad_started(&self) -> Result<(), EngineError> {
         let (ad_id, provider_id) = {
             let mut state = self.state.write().unwrap();
-            // قيد صارم: يجب أن يكون الإعلان محملاً وجاهزاً
             if state.lifecycle_state != AdLifecycleState::Loaded {
                 return Err(EngineError::InvalidState(state.lifecycle_state));
             }
@@ -318,8 +329,8 @@ impl RewardedAdsEngine {
         Ok(())
     }
 
+    /// إبلاغ المحرك باكتمال عرض الإعلان (لأغراض السياسات والمكافآت)
     pub fn on_ad_completed(&self) -> Result<(), EngineError> {
-        // قيد صارم: لا يمكن إكمال إعلان لم يبدأ
         let (ad_id, provider_id, _provider_ad_id) = {
             let mut state = self.state.write().unwrap();
             if state.lifecycle_state != AdLifecycleState::Started {
@@ -338,13 +349,10 @@ impl RewardedAdsEngine {
                 ad.ad.provider_ad_id.clone(),
             );
 
-            // 1. الانتقال لحالة الاكتمال (Completed)
             state.lifecycle_state = AdLifecycleState::Completed;
 
-            // حماية العداد: التأكد من عدم احتساب نفس الـ ad_id مرتين
             let is_new_ad = state.last_completed_ad_id.as_ref() != Some(&ids.0);
 
-            // تحديث العدادات والسياسات إذا كان إعلاناً اختيارياً ولم يتم احتسابه مسبقاً
             if mode == AdMode::Optional && is_new_ad {
                 state.daily_counter.increment();
                 state.suppression_state.record_rewarded_view();
@@ -356,14 +364,11 @@ impl RewardedAdsEngine {
             ids
         };
 
-        // إعلان حدث الاكتمال للتطبيق
         self.emit_event(EngineEvent::AdEvent(AdEvent::AdCompleted {
             ad_id: ad_id.clone(),
             provider_id: provider_id.clone(),
         }));
 
-        // 2. الانتقال لحالة منح المكافأة (RewardGranted)
-        // يتم هذا الانتقال فقط بعد نجاح الانتقال لـ Completed
         {
             let mut state = self.state.write().unwrap();
             if state.lifecycle_state == AdLifecycleState::Completed {
@@ -378,7 +383,6 @@ impl RewardedAdsEngine {
             provider_id: provider_id.clone(),
         }));
 
-        // 3. العودة لحالة الانتظار (Idle) وتصفير الإعلان الحالي
         {
             let mut state = self.state.write().unwrap();
             state.lifecycle_state = AdLifecycleState::Idle;
@@ -390,11 +394,11 @@ impl RewardedAdsEngine {
         Ok(())
     }
 
+    /// إبلاغ المحرك بفشل العرض
     pub fn on_ad_failed(&self, reason: AdErrorCode) {
         let (ad_id, provider_id) = {
             let mut state = self.state.write().unwrap();
 
-            // التحقق من الحالات التي يمكن فيها الفشل (ليس في Idle)
             if state.lifecycle_state == AdLifecycleState::Idle {
                 return;
             }
@@ -414,7 +418,6 @@ impl RewardedAdsEngine {
             reason,
         }));
 
-        // العودة لـ Idle بعد الفشل
         {
             let mut state = self.state.write().unwrap();
             state.lifecycle_state = AdLifecycleState::Idle;
@@ -429,27 +432,10 @@ impl RewardedAdsEngine {
         }
     }
 
-    pub fn add_ads(&self, ads: Vec<crate::types::AdInfo>) {
-        self.catalog.write().unwrap().add_all(ads);
-    }
+    // --- Public Queries ---
 
-    pub fn add_provider(&self, provider: Box<dyn AdProvider>) {
-        self.providers.write().unwrap().add_provider(provider);
-    }
-
-    pub fn daily_count(&self) -> u32 {
-        self.state.read().unwrap().daily_counter.count
-    }
-
-    pub fn get_current_ad(&self) -> Option<AdDecision> {
-        self.state.read().unwrap().current_ad.clone()
-    }
-
-    pub fn get_lifecycle_state(&self) -> AdLifecycleState {
-        self.state.read().unwrap().lifecycle_state
-    }
-
-    pub fn can_show_ad(&self, mode: AdMode) -> bool {
+    /// هل يمكن عرض إعلان حالياً بنمط معين؟
+    pub fn can_show(&self, mode: AdMode) -> bool {
         if !self.initialized || self.config.mode == EngineMode::Disabled {
             return false;
         }
@@ -469,10 +455,12 @@ impl RewardedAdsEngine {
         true
     }
 
-    pub fn is_ad_suppressed(&self) -> bool {
+    /// هل الإعلانات مخفية حالياً؟
+    pub fn is_suppressed(&self) -> bool {
         self.state.read().unwrap().suppression_state.is_suppressed()
     }
 
+    /// الوقت المتبقي للإخفاء
     pub fn suppression_remaining(&self) -> Option<std::time::Duration> {
         self.state
             .read()
@@ -481,6 +469,7 @@ impl RewardedAdsEngine {
             .remaining_duration()
     }
 
+    /// عدد فيديوهات المكافأة المشاهدة اليوم
     pub fn daily_rewarded_count(&self) -> u8 {
         self.state
             .read()
@@ -489,20 +478,39 @@ impl RewardedAdsEngine {
             .daily_rewarded_count
     }
 
-    /// مسح الإخفاء للاختبار فقط
-    pub fn clear_suppression_for_test(&self) {
-        let mut state = self.state.write().unwrap();
-        state.suppression_state.suppressed_until_utc = None;
+    /// الحصول على بيانات الإعلان الحالي (إذا وجد)
+    pub fn get_current_ad_result(&self) -> Option<ProviderResult> {
+        self.state
+            .read()
+            .unwrap()
+            .current_ad
+            .as_ref()
+            .map(|d| ProviderResult::from(d.ad.clone()))
     }
 
+    /// الحصول على حالة دورة الحياة الحالية
+    pub fn get_state(&self) -> AdLifecycleState {
+        self.state.read().unwrap().lifecycle_state
+    }
+
+    /// إجمالي عدد الإعلانات المشاهدة اليوم
+    pub fn daily_count(&self) -> u32 {
+        self.state.read().unwrap().daily_counter.count
+    }
+
+    /// الحد الأقصى للإعلانات اليومية المسموح به
     pub fn max_daily_ads(&self) -> u32 {
         self.config.max_daily_ads
     }
 
+    /// عدد الإعلانات المتبقية لليوم
     pub fn remaining_ads_today(&self) -> u32 {
         self.config.max_daily_ads.saturating_sub(self.daily_count())
     }
 
+    // --- Development & Test Helpers ---
+
+    /// تعيين الدولة يدوياً (للاختبار)
     pub fn set_country_manual(&self, country_code: impl Into<String>) -> Result<(), EngineError> {
         let code = country_code.into().to_uppercase();
         let old = {
@@ -516,11 +524,18 @@ impl RewardedAdsEngine {
                 code.clone(),
                 crate::types::CountrySource::Manual,
             ));
-            self.save_state_internal(&state)?;
+            let _ = self.save_state_internal(&state);
             old
         };
 
         self.emit_event(EngineEvent::CountryChanged { old, new: code });
         Ok(())
+    }
+
+    /// مسح حالة الإخفاء (للاختبار فقط)
+    #[doc(hidden)]
+    pub fn clear_suppression_for_test(&self) {
+        let mut state = self.state.write().unwrap();
+        state.suppression_state.suppressed_until_utc = None;
     }
 }
